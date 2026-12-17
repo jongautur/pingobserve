@@ -9,11 +9,34 @@
 <form method="post" class="card form-grid">
   <fieldset>
     <legend>{{ _("Target") }}</legend>
-    <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host }}" class="mono" placeholder="1.1.1.1 / router.example.net" required autofocus></label>
-    <label>{{ _("Name") }} <input name="name" value="{{ m.name }}" placeholder="{{ _('Defaults to the host') }}"></label>
     <label>{{ _("Probe") }}
-      <select name="probe" disabled><option>ICMP ping (fping)</option></select>
+      <select name="probe" id="probe">
+        <option value="ping" {{ 'selected' if m.probe == 'ping' }}>{{ _("ICMP ping") }}</option>
+        <option value="tcp" {{ 'selected' if m.probe == 'tcp' }}>{{ _("TCP connect") }}</option>
+        <option value="http" {{ 'selected' if m.probe == 'http' }}>{{ _("HTTP(S) request") }}</option>
+      </select>
     </label>
+    <div class="row2" data-probe="ping tcp">
+      <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host if m.probe != 'http' }}" class="mono" placeholder="1.1.1.1 / router.example.net"></label>
+      <label data-probe="tcp">{{ _("Port") }} <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" placeholder="443"></label>
+    </div>
+    <label data-probe="http">URL <input name="url" value="{{ m.url or '' }}" class="mono" placeholder="https://example.com/health"></label>
+    <label>{{ _("Name") }} <input name="name" value="{{ m.name }}" placeholder="{{ _('Defaults to the target') }}"></label>
+  </fieldset>
+
+  <fieldset data-probe="http">
+    <legend>HTTP</legend>
+    <div class="row3">
+      <label>{{ _("Method") }}
+        <select name="http_method">
+          {% for meth in ['GET', 'HEAD'] %}<option {{ 'selected' if m.http_method == meth }}>{{ meth }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ _("Expected status") }} <input name="expected_status" value="{{ m.expected_status }}" class="mono" placeholder="200-399"></label>
+      <label>{{ _("Body must contain") }} <input name="http_keyword" value="{{ m.http_keyword }}" placeholder="{{ _('optional') }}"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="verify_tls" {{ 'checked' if m.verify_tls }}> {{ _("Verify TLS certificate") }}</label>
+    <p class="hint">{{ _("Each attempt opens a new connection, so the time includes connecting, the TLS handshake and the full response. Redirects are not followed.") }}</p>
   </fieldset>
 
   <fieldset>
@@ -39,9 +62,10 @@
           {% endfor %}
         </select>
       </label>
-      <label>{{ _("Pings per round") }} <input type="number" name="pings" min="1" max="100" value="{{ m.pings }}"></label>
+      <label>{{ _("Attempts per round") }} <input type="number" name="pings" id="pings" min="1" max="100" value="{{ m.pings }}"></label>
     </div>
-    <p class="hint">{{ _("Each round sends N pings (one per second) and records median, spread and loss.") }}</p>
+    <label data-probe="tcp http">{{ _("Timeout (ms)") }} <input type="number" name="timeout_ms" min="100" max="30000" step="100" value="{{ m.timeout_ms }}"></label>
+    <p class="hint">{{ _("Each round makes N attempts (one per second) and records median, spread and the share of failed attempts (loss).") }}</p>
   </fieldset>
 
   <fieldset>
@@ -69,6 +93,22 @@
 
 {% block scripts %}
 <script>
+  const probe = document.getElementById('probe');
+  const pings = document.getElementById('pings');
+  const defaults = {{ default_attempts|tojson }};
+  function syncProbe() {
+    document.querySelectorAll('[data-probe]').forEach(el => {
+      const show = el.dataset.probe.split(' ').includes(probe.value);
+      el.style.display = show ? '' : 'none';
+      el.querySelectorAll('input, select').forEach(i => { i.disabled = !show; });
+    });
+  }
+  probe.addEventListener('change', () => {
+    // Swap the attempts default unless the user typed their own number
+    if (Object.values(defaults).map(String).includes(pings.value)) pings.value = defaults[probe.value];
+    syncProbe();
+  });
+  syncProbe();
   const win = document.getElementById('window');
   function sync() {
     const mode = document.querySelector('input[name=mode]:checked').value;

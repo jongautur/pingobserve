@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] – 2026-12-17
+
+### Added
+- **TCP probe:** measures how long a TCP handshake to `host:port` takes.
+- **HTTP(S) probe:** measures full response time on a fresh connection, checks the status code (`200-399`, `200,204`, `2xx`),
+  can require a keyword in the body, and can turn off TLS verification.
+- Every round records why attempts failed (e.g. `3× timeout`, `HTTP 503`, `connection refused`), and this is shown in the UI and alert emails.
+- Quick watch detects the probe from the target: `host` means ping, `host:port` means TCP, and an `http(s)://` URL means HTTP.
+- `PROBE_CONCURRENCY` setting, which caps simultaneous TCP/HTTP attempts.
+
+### Changed
+- "Pings per round" is now "Attempts per round", and the default depends on the probe: ping 20, TCP 10, HTTP 5.
+- Existing databases are upgraded automatically on startup.
+
 ## [0.1.0] – 2026-12-17
 
 First public version.

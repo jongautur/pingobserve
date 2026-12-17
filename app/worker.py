@@ -16,7 +16,7 @@ from . import db
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients, send_mail
-from .probes import ping_many, summarize
+from .probes import display_target, ping_many, probe_monitor, summarize
 
 log = logging.getLogger("pingobserve.worker")
 
@@ -55,19 +55,24 @@ def evaluate(m: dict, s: dict) -> list[str]:
     """Return a list of reasons this round is 'bad' (empty = good)."""
     reasons = []
     if s["received"] == 0:
-        reason = _("no replies (100% packet loss)")
+        if m["probe"] == "ping":
+            reason = _("no replies (100% packet loss)")
+        else:
+            reason = _("all {n} attempts failed", n=s["sent"])
         if s.get("error"):
             reason += f" – {s['error']}"
         reasons.append(reason)
     else:
         if m["loss_threshold"] is not None and s["loss"] >= m["loss_threshold"]:
-            reasons.append(
-                _(
-                    "packet loss {loss}% (threshold {threshold}%)",
-                    loss=f"{s['loss']:.0f}",
-                    threshold=f"{m['loss_threshold']:.0f}",
-                )
+            template = (
+                "packet loss {loss}% (threshold {threshold}%)"
+                if m["probe"] == "ping"
+                else "{loss}% of attempts failed (threshold {threshold}%)"
             )
+            reason = _(template, loss=f"{s['loss']:.0f}", threshold=f"{m['loss_threshold']:.0f}")
+            if s.get("error"):
+                reason += f" – {s['error']}"
+            reasons.append(reason)
         if m["latency_threshold"] is not None and s["median"] is not None and s["median"] >= m["latency_threshold"]:
             reasons.append(
                 _(
@@ -80,19 +85,21 @@ def evaluate(m: dict, s: dict) -> list[str]:
 
 
 def store_and_evaluate(monitors: list[dict], results: dict, ts: datetime) -> list[tuple]:
-    """Insert measurements, update alert state. Returns emails to send."""
+    """Insert measurements, update alert state. ``results`` maps monitor id -> ProbeResult.
+
+    Returns emails to send."""
     outbox = []
     with db.conn() as c:
         with c.transaction():
             for m in monitors:
-                res = results.get(m["host"])
+                res = results.get(m["id"])
                 if res is None:
                     continue
                 s = summarize(res)
                 c.execute(
                     """INSERT INTO measurements
-                       (time, monitor_id, sent, received, loss, min, p10, p25, median, p75, p90, max, avg, rtts)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       (time, monitor_id, sent, received, loss, min, p10, p25, median, p75, p90, max, avg, rtts, detail)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (
                         ts,
                         m["id"],
@@ -108,6 +115,7 @@ def store_and_evaluate(monitors: list[dict], results: dict, ts: datetime) -> lis
                         s["max"],
                         s["avg"],
                         s["rtts"],
+                        s["error"],
                     ),
                 )
 
@@ -161,7 +169,7 @@ def _lines(rows: list[tuple[str, object]]) -> str:
 
 def _alert_mail(c, m, s, reason, ts):
     eid = _event(c, m["id"], "alert", reason)
-    subject = _("[Ping Observe] ALERT {name} ({host}): {reason}", name=m["name"], host=m["host"], reason=reason)
+    subject = _("[Ping Observe] ALERT {name} ({host}): {reason}", name=m["name"], host=display_target(m), reason=reason)
     last = _(
         "{received}/{sent} replies, loss {loss}%, median {median}, min {min}, max {max}",
         received=s["received"],
@@ -175,7 +183,7 @@ def _alert_mail(c, m, s, reason, ts):
         _lines(
             [
                 (_("Monitor"), m["name"]),
-                (_("Target"), m["host"]),
+                (_("Target"), display_target(m)),
                 (_("Time"), local(ts)),
                 (_("Problem"), reason),
                 (_("Last round"), last),
@@ -189,13 +197,15 @@ def _alert_mail(c, m, s, reason, ts):
 def _recovery_mail(c, m, s, duration, ts):
     mins = int(duration.total_seconds() // 60)
     eid = _event(c, m["id"], "recovery", _("recovered after {mins} min", mins=mins))
-    subject = _("[Ping Observe] RECOVERED {name} ({host}) after {mins} min", name=m["name"], host=m["host"], mins=mins)
+    subject = _(
+        "[Ping Observe] RECOVERED {name} ({host}) after {mins} min", name=m["name"], host=display_target(m), mins=mins
+    )
     status = _("OK again – loss {loss}%, median {median}", loss=f"{s['loss']:.0f}", median=fmt_ms(s["median"]))
     body = (
         _lines(
             [
                 (_("Monitor"), m["name"]),
-                (_("Target"), m["host"]),
+                (_("Target"), display_target(m)),
                 (_("Time"), local(ts)),
                 (_("Status"), status),
             ]
@@ -276,7 +286,10 @@ def build_summaries() -> list[tuple]:
                 eid = _event(c, m["id"], "summary", verdict)
                 c.execute("UPDATE monitors SET summary_sent = TRUE WHERE id = %s", (m["id"],))
                 subject = _(
-                    "[Ping Observe] Summary {name} ({host}): {verdict}", name=m["name"], host=m["host"], verdict=verdict
+                    "[Ping Observe] Summary {name} ({host}): {verdict}",
+                    name=m["name"],
+                    host=display_target(m),
+                    verdict=verdict,
                 )
                 body = (
                     _("Monitoring window finished.")
@@ -284,7 +297,7 @@ def build_summaries() -> list[tuple]:
                     + _lines(
                         [
                             (_("Monitor"), m["name"]),
-                            (_("Target"), m["host"]),
+                            (_("Target"), display_target(m)),
                             (_("Window"), f"{local(m['starts_at'])} → {local(m['ends_at'])}"),
                         ]
                     )
@@ -303,18 +316,38 @@ class Scheduler:
     def __init__(self):
         self.last_run: dict[int, float] = {}
         self.running: set[int] = set()
+        self._tasks: set[asyncio.Task] = set()  # keep references so tasks aren't garbage-collected
 
-    async def run_batch(self, monitors: list[dict], count: int) -> None:
-        ids = [m["id"] for m in monitors]
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _finish(self, monitors: list[dict], results: dict, ts: datetime) -> None:
+        outbox = await asyncio.to_thread(store_and_evaluate, monitors, results, ts)
+        await deliver(outbox)
+
+    async def run_ping_batch(self, monitors: list[dict], count: int) -> None:
+        """All ping monitors with the same count share fping invocations."""
         ts = datetime.now(UTC)
         try:
-            results = await ping_many([m["host"] for m in monitors], count)
-            outbox = await asyncio.to_thread(store_and_evaluate, monitors, results, ts)
-            await deliver(outbox)
+            by_host = await ping_many([m["host"] for m in monitors], count)
+            await self._finish(monitors, {m["id"]: by_host.get(m["host"]) for m in monitors}, ts)
         except Exception:  # noqa: BLE001
-            log.exception("Batch failed")
+            log.exception("Ping batch failed")
         finally:
-            self.running.difference_update(ids)
+            self.running.difference_update(m["id"] for m in monitors)
+
+    async def run_single(self, m: dict) -> None:
+        """TCP / HTTP monitors run as one task each."""
+        ts = datetime.now(UTC)
+        try:
+            res = await probe_monitor(m)
+            await self._finish([m], {m["id"]: res}, ts)
+        except Exception:  # noqa: BLE001
+            log.exception("Probe failed for monitor %s", m["id"])
+        finally:
+            self.running.discard(m["id"])
 
     async def tick(self) -> None:
         monitors = await asyncio.to_thread(load_active_monitors)
@@ -330,15 +363,21 @@ class Scheduler:
             for m in monitors
             if m["id"] not in self.running and now - self.last_run.get(m["id"], -1e9) >= m["interval_s"]
         ]
-        # group by ping count -> one fping invocation set per group
+        # ping: group by count -> one set of fping invocations per group; tcp/http: one task each
         groups: dict[int, list[dict]] = {}
         for m in due:
-            groups.setdefault(m["pings"], []).append(m)
             self.running.add(m["id"])
             self.last_run[m["id"]] = now
+            if m["probe"] == "ping":
+                groups.setdefault(m["pings"], []).append(m)
+            else:
+                self._spawn(self.run_single(m))
         for count, ms in groups.items():
-            log.info("Probing %d monitor(s) with %d pings", len(ms), count)
-            asyncio.create_task(self.run_batch(ms, count))
+            log.info("Pinging %d monitor(s) with %d pings", len(ms), count)
+            self._spawn(self.run_ping_batch(ms, count))
+        others = len(due) - sum(len(ms) for ms in groups.values())
+        if others:
+            log.info("Probing %d TCP/HTTP monitor(s)", others)
 
         outbox = await asyncio.to_thread(build_summaries)
         await deliver(outbox)

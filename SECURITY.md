@@ -21,4 +21,7 @@ Ping Observe is pre-1.0. Only the latest release on `main` gets security fixes.
 - Don't expose the database port. The default compose file doesn't publish it.
 - Once OIDC works, consider setting `LOCAL_LOGIN_ENABLED=false`.
 
+Note that any logged-in user can make the server open TCP connections and send HTTP requests to any address it can reach,
+including internal networks. That's the point of a monitoring tool, but it means you should only give accounts to people you trust with that access.
+
 Known limitations (planned improvements): there is no CSRF token on forms yet (the session cookie is `SameSite=Lax`), and logins aren't rate-limited.

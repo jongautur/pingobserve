@@ -84,6 +84,16 @@ CREATE TABLE IF NOT EXISTS events (
     emailed     BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS events_monitor_time ON events (monitor_id, time DESC);
+
+-- v0.2: TCP and HTTP probes. Added with ALTER so existing installs upgrade in place.
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS port            INT;                          -- tcp
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS url             TEXT;                         -- http
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS http_method     TEXT NOT NULL DEFAULT 'GET';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS expected_status TEXT NOT NULL DEFAULT '200-399';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS http_keyword    TEXT NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS verify_tls      BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS timeout_ms      INT NOT NULL DEFAULT 5000;    -- tcp + http
+ALTER TABLE measurements ADD COLUMN IF NOT EXISTS detail      TEXT;  -- why attempts failed, e.g. "HTTP 503"
 """
 
 

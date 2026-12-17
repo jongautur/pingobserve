@@ -3,7 +3,7 @@
 [![CI](https://github.com/jongautur/pingobserve/actions/workflows/ci.yml/badge.svg)](https://github.com/jongautur/pingobserve/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-**Latency and packet-loss monitoring with a web UI.** You set it up in the browser, not in config files.
+**Latency, packet-loss and availability monitoring with a web UI.** You set it up in the browser, not in config files.
 
 Ping Observe measures your network the way [SmokePing](https://oss.oetiker.ch/smokeping/) does:
 it sends several pings per round and graphs the median latency together with the spread of all replies, the "smoke".
@@ -11,9 +11,14 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
 
 ## Features
 
+- **Three probe types:**
+  - **ICMP ping** (fping): latency and packet loss.
+  - **TCP connect**: how long it takes to open `host:port`, for services that block ping (SMTP, SSH, databases, …).
+  - **HTTP(S)**: full response time on a fresh connection, with checks for the status code, a keyword in the body, and the TLS certificate.
 - **Continuous monitors.** Always on, for core links, upstreams and important customers.
 - **Quick watch (*Snögg vöktun*).** Watch a host for a few hours, overnight or for a week. It starts and stops on its own and emails a summary at the end.
-  Handy when a customer reports "it drops in the evenings".
+  Handy when a customer reports "it drops in the evenings". Type `10.0.0.1`, `mail.example.com:25` or `https://example.com`
+  and it picks the right probe.
 - **Smoke graphs.** Median latency, RTT spread bands (min–max, 10–90%, 25–75%) and packet loss, from 1 hour to 1 year, with zoom.
 - **Email alerts.** Loss or latency thresholds, with "N bad rounds in a row" to avoid noise. A recovery email follows when it's OK again.
 - **Login.** Local users (default `admin`/`admin`, which must be changed on first login) and OIDC single sign-on: Entra ID, Keycloak, Authentik, Google and others.
@@ -42,8 +47,9 @@ docker compose up -d --build
  worker (scheduler, fping, alerts, email) ────────┘
 ```
 
-- **Probing:** every *interval* seconds, each target gets *N* pings, one per second (`fping -C N`).
-  Each round stores loss, min, max, average, median and the 10th/25th/75th/90th percentiles, plus every raw RTT.
+- **Probing:** every *interval* seconds, a round of *N* attempts starts, one per second: ICMP pings (`fping -C N`), TCP handshakes or HTTP requests.
+  Each round stores the share of failed attempts ("loss"), min, max, average, median, the 10th/25th/75th/90th percentiles,
+  every raw RTT, and why attempts failed (`3× timeout`, `HTTP 503`, …).
 - **No restarts:** the worker re-reads monitors from the database every 2 seconds, so anything changed in the UI applies on the next round.
 - **Alerting:** a round counts as *bad* if there are no replies, loss ≥ the loss threshold, or median ≥ the latency threshold.
   After *N* bad rounds in a row the monitor goes to **alert** and an email is sent. The first good round sends a **recovery** email.
@@ -65,6 +71,7 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 | `OIDC_ADMIN_GROUP` | Members of this group (from the `groups` claim) become admins. |
 | `LOCAL_LOGIN_ENABLED` | Set to `false` once SSO works, to allow SSO logins only. |
 | `RETENTION_DAYS` | How long raw measurements are kept. |
+| `FPING_CHUNK`, `FPING_CONCURRENCY`, `PROBE_CONCURRENCY` | Tuning for very large installs: ping batch size, parallel fping processes, and parallel TCP/HTTP attempts. |
 | `SOURCE_URL` | Link to the source code in the footer. Point it at your fork if you run a modified version (see [License](#license)). |
 
 OIDC issuer examples:
@@ -83,7 +90,7 @@ See [SECURITY.md](SECURITY.md) for more.
 
 ## Roadmap
 
-- More probe types: TCP connect, HTTP(S), DNS, and a traceroute/MTR snapshot when an alert fires
+- More probe types: DNS, TLS certificate expiry, and a traceroute/MTR snapshot when an alert fires
 - More notification channels: Slack, Teams, generic webhooks, SMS
 - Groups and tags (per customer, per PoP), bulk import from CSV, NetBox or an existing SmokePing config
 - Remote probes, to measure from several locations

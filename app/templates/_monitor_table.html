@@ -16,10 +16,10 @@
   </thead>
   <tbody>
   {% for m in monitors %}
-    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ m.host ~ ' ' ~ m.notes)|lower }}" class="row-{{ m.phase }}">
+    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ display_target(m) ~ ' ' ~ m.notes)|lower }}" class="row-{{ m.phase }}">
       <td><span class="badge b-{{ m.phase }}">{{ phase_labels.get(m.phase, m.phase) }}</span></td>
       <td><a href="/monitors/{{ m.id }}">{{ m.name }}</a></td>
-      <td class="mono">{{ m.host }}</td>
+      <td class="mono target"><span class="probe-tag">{{ m.probe|upper }}</span> {{ display_target(m) }}</td>
       <td>
         {% if m.mode == 'scheduled' %}
           <span title="{{ m.starts_at|dt }} → {{ m.ends_at|dt }}">⏱ {{ _("until {time}", time=m.ends_at|dt('%d.%m. %H:%M')) }}</span>

@@ -6,7 +6,8 @@
   <p class="muted">{{ _("Order a time-limited watch on a host. It starts by itself, stops by itself and emails you a summary when it ends.") }}</p>
 
   <form method="post" class="stack">
-    <label>{{ _("Host or IP") }} <input name="host" class="mono" value="{{ form.host or '' }}" placeholder="{{ _('e.g. customer CPE IP') }}" required autofocus></label>
+    <label>{{ _("Target") }} <input name="host" class="mono" value="{{ form.host or '' }}" placeholder="10.0.0.1 · mail.example.com:25 · https://example.com" required autofocus></label>
+    <p class="hint">{{ _("A host or IP is pinged, host:port gets a TCP check, and an http(s):// URL gets an HTTP check.") }}</p>
     <label>{{ _("Name / reference") }} <input name="name" value="{{ form.name or '' }}" placeholder="{{ _('e.g. Customer 12345 – intermittent drops') }}"></label>
 
     <label>{{ _("Watch for") }}

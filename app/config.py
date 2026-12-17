@@ -55,6 +55,8 @@ class Settings:
     # Prober tuning
     fping_chunk = int(os.getenv("FPING_CHUNK", "50"))
     fping_concurrency = int(os.getenv("FPING_CONCURRENCY", "32"))
+    # Max simultaneous TCP/HTTP attempts across all monitors
+    probe_concurrency = int(os.getenv("PROBE_CONCURRENCY", "200"))
 
     @property
     def oidc_enabled(self) -> bool:

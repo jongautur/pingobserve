@@ -18,7 +18,7 @@ from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
 from .mailer import parse_recipients, send_mail
-from .probes import valid_host
+from .probes import PROBES, display_target, parse_status_spec, parse_target, valid_host, validate_url
 from .security import hash_password
 from .web import (
     LoginRequired,
@@ -29,6 +29,7 @@ from .web import (
     monitor_phase,
     render,
     safe_next,
+    templates,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -142,7 +143,19 @@ DEFAULTS = {
     "enabled": True,
     "starts_at": None,
     "ends_at": None,
+    "probe": "ping",
+    "port": None,
+    "url": "",
+    "http_method": "GET",
+    "expected_status": "200-399",
+    "http_keyword": "",
+    "verify_tls": True,
+    "timeout_ms": 5000,
 }
+
+# Sensible attempts-per-round defaults (the form switches between them)
+DEFAULT_ATTEMPTS = {"ping": 20, "tcp": 10, "http": 5}
+templates.env.globals.update(default_attempts=DEFAULT_ATTEMPTS, display_target=display_target)
 
 
 def _opt_float(v):
@@ -160,8 +173,13 @@ def _parse_local_dt(v):
 def parse_monitor_form(form) -> tuple[dict, list[str]]:
     errors: list[str] = []
     d = dict(DEFAULTS)
+    d["probe"] = form.get("probe") or "ping"
     d["host"] = (form.get("host") or "").strip()
-    d["name"] = (form.get("name") or "").strip() or d["host"]
+    d["url"] = (form.get("url") or "").strip()
+    d["http_method"] = (form.get("http_method") or "GET").upper()
+    d["expected_status"] = (form.get("expected_status") or "200-399").strip()
+    d["http_keyword"] = (form.get("http_keyword") or "").strip()
+    d["verify_tls"] = form.get("verify_tls") == "on"
     d["mode"] = form.get("mode") or "continuous"
     d["notify_emails"] = ", ".join(parse_recipients(form.get("notify_emails") or ""))
     d["notes"] = (form.get("notes") or "").strip()
@@ -173,6 +191,9 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
         d["consecutive"] = int(form.get("consecutive") or 3)
         d["loss_threshold"] = _opt_float(form.get("loss_threshold"))
         d["latency_threshold"] = _opt_float(form.get("latency_threshold"))
+        d["timeout_ms"] = int(form.get("timeout_ms") or 5000)
+        port = (form.get("port") or "").strip()
+        d["port"] = int(port) if port else None
     except ValueError:
         errors.append(_("Numbers must be numbers."))
     try:
@@ -181,16 +202,39 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
     except ValueError:
         errors.append(_("Invalid date/time."))
 
-    if not valid_host(d["host"]):
+    if d["probe"] not in PROBES:
+        errors.append(_("Unknown probe type."))
+    elif d["probe"] == "http":
+        try:
+            d["host"] = validate_url(d["url"])
+        except ValueError:
+            errors.append(_("URL must start with http:// or https:// and contain a host name."))
+        if d["http_method"] not in ("GET", "HEAD"):
+            errors.append(_("HTTP method must be GET or HEAD."))
+        try:
+            parse_status_spec(d["expected_status"])
+        except ValueError:
+            errors.append(_("Expected status must look like 200-399, 200,204 or 2xx."))
+    elif not valid_host(d["host"]):
         errors.append(_("Target must be a hostname or IP address."))
+    if d["probe"] == "tcp" and not (d["port"] and 1 <= d["port"] <= 65535):
+        errors.append(_("TCP probes need a port between 1 and 65535."))
+    if d["probe"] != "tcp":
+        d["port"] = None
+    if d["probe"] != "http":
+        d["url"] = None
+    if d["probe"] != "ping" and not 100 <= d["timeout_ms"] <= 30000:
+        errors.append(_("Timeout must be between 100 and 30000 ms."))
     if d["mode"] not in ("continuous", "scheduled"):
         errors.append(_("Unknown mode."))
     if not 10 <= d["interval_s"] <= 3600:
         errors.append(_("Interval must be between 10 and 3600 seconds."))
     if not 1 <= d["pings"] <= 100:
         errors.append(_("Pings per round must be 1–100."))
-    elif d["pings"] + 5 > d["interval_s"]:
+    elif d["probe"] == "ping" and d["pings"] + 5 > d["interval_s"]:
         errors.append(_("Pings are sent 1 per second – interval must be at least pings + 5 seconds."))
+    elif d["probe"] != "ping" and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
+        errors.append(_("Attempts start 1 per second – interval must be at least attempts + timeout + 5 seconds."))
     if not 1 <= d["consecutive"] <= 100:
         errors.append(_("Consecutive bad rounds must be 1–100."))
     if d["loss_threshold"] is not None and not 0 < d["loss_threshold"] <= 100:
@@ -205,6 +249,7 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
             errors.append(_("End time must be after start time."))
     else:
         d["starts_at"] = d["ends_at"] = None
+    d["name"] = (form.get("name") or "").strip() or (d["url"] if d["probe"] == "http" else d["host"])
     return d, errors
 
 
@@ -223,6 +268,14 @@ FIELDS = [
     "enabled",
     "starts_at",
     "ends_at",
+    "probe",
+    "port",
+    "url",
+    "http_method",
+    "expected_status",
+    "http_keyword",
+    "verify_tls",
+    "timeout_ms",
 ]
 
 
@@ -290,7 +343,7 @@ async def monitor_update(request: Request, mid: int, user: dict = Depends(curren
     # Window moved into the future again -> a new summary should be sent.
     if d["mode"] == "scheduled" and d["ends_at"] and d["ends_at"] > datetime.now(UTC):
         extra += ", summary_sent = FALSE"
-    if d["host"] != old["host"]:
+    if any(d[k] != old[k] for k in ("probe", "host", "port", "url")):
         extra += ", state = 'unknown', fail_count = 0, state_since = NULL"
     with db.conn() as c:
         c.execute(f"UPDATE monitors SET {sets}, updated_at = now(){extra} WHERE id = %s", params + [mid])
@@ -352,10 +405,12 @@ def watch_page(request: Request, user: dict = Depends(current_user)):
 @app.post("/watch")
 async def watch_create(request: Request, user: dict = Depends(current_user)):
     form = await request.form()
-    host = (form.get("host") or "").strip()
     errors = []
-    if not valid_host(host):
-        errors.append(_("Target must be a hostname or IP address."))
+    try:
+        target = parse_target(form.get("host") or "")
+    except ValueError:
+        target = None
+        errors.append(_("Enter a host or IP (ping), host:port (TCP) or an http(s):// URL."))
     try:
         hours = float(form.get("hours") or 8)
         if not 0 < hours <= 24 * 31:
@@ -380,15 +435,20 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
 
     start = start or datetime.now(UTC)
     end = start + timedelta(hours=hours)
-    name = (form.get("name") or "").strip() or host
+    shown = display_target(target)
+    name = (form.get("name") or "").strip() or shown
     with db.conn() as c:
         mid = c.execute(
-            """INSERT INTO monitors (name, host, mode, starts_at, ends_at, notify_emails, alerts_enabled,
-                                     loss_threshold, consecutive, notes, created_by)
-               VALUES (%s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s) RETURNING id""",
+            """INSERT INTO monitors (name, host, probe, port, url, pings, mode, starts_at, ends_at,
+                                     notify_emails, alerts_enabled, loss_threshold, consecutive, notes, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s) RETURNING id""",
             (
                 name,
-                host,
+                target["host"],
+                target["probe"],
+                target["port"],
+                target["url"],
+                DEFAULT_ATTEMPTS[target["probe"]],
                 start,
                 end,
                 ", ".join(emails),
@@ -400,7 +460,7 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
     until = end.astimezone(settings.timezone).strftime("%Y-%m-%d %H:%M")
     flash(
         request,
-        _("Watching {host} until {until}. A summary will be emailed when it ends.", host=host, until=until),
+        _("Watching {host} until {until}. A summary will be emailed when it ends.", host=shown, until=until),
         "success",
     )
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
