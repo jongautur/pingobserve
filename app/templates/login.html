@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Log in") }} · Ping Observe{% endblock %}
+{% block main_class %}center{% endblock %}
+{% block content %}
+<div class="card login">
+  <h1><span class="logo">◉</span> Ping Observe</h1>
+  <p class="muted">{{ _("Latency and packet-loss monitoring") }}</p>
+
+  {% if settings.oidc_enabled %}
+    <a class="btn primary block" href="/auth/oidc/login">{{ _("Log in with {provider}", provider=settings.oidc_display_name) }}</a>
+    {% if settings.local_login_enabled %}<div class="divider"><span>{{ _("or") }}</span></div>{% endif %}
+  {% endif %}
+
+  {% if settings.local_login_enabled %}
+  <form method="post" action="/login" class="stack">
+    <label>{{ _("Username") }} <input name="username" autocomplete="username" required autofocus></label>
+    <label>{{ _("Password") }} <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn {{ 'primary' if not settings.oidc_enabled }} block">{{ _("Log in") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

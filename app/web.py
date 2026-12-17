@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Shared web helpers: templates, current-user dependency, flash messages."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.templating import Jinja2Templates
+
+from . import __version__, db
+from .config import settings
+from .i18n import LANGUAGES, _, get_language
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+class LoginRequired(Exception):
+    pass
+
+
+class MustChangePassword(Exception):
+    pass
+
+
+def current_user(request: Request) -> dict:
+    uid = request.session.get("uid")
+    if not uid:
+        raise LoginRequired()
+    with db.conn() as c:
+        user = c.execute("SELECT * FROM users WHERE id = %s", (uid,)).fetchone()
+    if not user:
+        request.session.clear()
+        raise LoginRequired()
+    if user["must_change_password"] and request.url.path != "/account/password":
+        raise MustChangePassword()
+    return user
+
+
+def admin_user(user: dict = Depends(current_user)) -> dict:
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admins only")
+    return user
+
+
+def flash(request: Request, message: str, kind: str = "info") -> None:
+    request.session.setdefault("flash", []).append([kind, message])
+
+
+def pop_flashes(request: Request) -> list:
+    return request.session.pop("flash", [])
+
+
+def render(request: Request, name: str, user: dict | None = None, status_code: int = 200, **ctx):
+    # htmx partial refreshes must not swallow flash messages meant for the next full page
+    flashes = [] if request.headers.get("HX-Request") else pop_flashes(request)
+    ctx.update(request=request, user=user, settings=settings, flashes=flashes)
+    return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+
+def safe_next(target: str | None) -> str:
+    if target and target.startswith("/") and not target.startswith("//"):
+        return target
+    return "/"
+
+
+# --------------------------------------------------------------------------- #
+# Template filters
+# --------------------------------------------------------------------------- #
+def _dt(value, fmt="%Y-%m-%d %H:%M"):
+    if not value:
+        return ""
+    return value.astimezone(settings.timezone).strftime(fmt)
+
+
+def _ago(value):
+    if not value:
+        return _("never")
+    secs = int((datetime.now(UTC) - value).total_seconds())
+    future = secs < 0
+    secs = abs(secs)
+    n = f"{secs}s"
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if secs >= size:
+            n = f"{secs // size}{unit}"
+            break
+    return _("in {n}", n=n) if future else _("{n} ago", n=n)
+
+
+def _ms(value):
+    return "–" if value is None else f"{value:.1f} ms"
+
+
+def _local_input(value):
+    """datetime -> value for <input type=datetime-local>."""
+    if not value:
+        return ""
+    return value.astimezone(settings.timezone).strftime("%Y-%m-%dT%H:%M")
+
+
+templates.env.filters["dt"] = _dt
+templates.env.filters["ago"] = _ago
+templates.env.filters["ms"] = _ms
+templates.env.filters["local_input"] = _local_input
+
+
+def monitor_phase(m: dict) -> str:
+    """What to show as status: paused / pending / finished / ok / alert / unknown."""
+    now = datetime.now(UTC)
+    if not m["enabled"]:
+        return "paused"
+    if m["mode"] == "scheduled":
+        if m["starts_at"] and now < m["starts_at"]:
+            return "pending"
+        if m["ends_at"] and now >= m["ends_at"]:
+            return "finished"
+    return m["state"]
+
+
+templates.env.globals.update(
+    phase=monitor_phase,
+    _=_,
+    languages=LANGUAGES,
+    current_language=get_language,
+    version=__version__,
+)

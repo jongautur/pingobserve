@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}{{ _("New monitor") if is_new else _("Edit monitor") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ _("New monitor") if is_new else _("Edit monitor") }}</h1>
+  {% if not is_new %}<a class="btn" href="/monitors/{{ m.id }}">{{ _("Cancel") }}</a>{% endif %}
+</div>
+
+<form method="post" class="card form-grid">
+  <fieldset>
+    <legend>{{ _("Target") }}</legend>
+    <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host }}" class="mono" placeholder="1.1.1.1 / router.example.net" required autofocus></label>
+    <label>{{ _("Name") }} <input name="name" value="{{ m.name }}" placeholder="{{ _('Defaults to the host') }}"></label>
+    <label>{{ _("Probe") }}
+      <select name="probe" disabled><option>ICMP ping (fping)</option></select>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>{{ _("When") }}</legend>
+    <div class="radio-row">
+      <label class="radio"><input type="radio" name="mode" value="continuous" {{ 'checked' if m.mode == 'continuous' }}> {{ _("Continuous (full-time)") }}</label>
+      <label class="radio"><input type="radio" name="mode" value="scheduled" {{ 'checked' if m.mode == 'scheduled' }}> {{ _("Time window") }}</label>
+    </div>
+    <div id="window" class="row2">
+      <label>{{ _("Start") }} <input type="datetime-local" name="starts_at" value="{{ m.starts_at|local_input }}"></label>
+      <label>{{ _("End") }} <input type="datetime-local" name="ends_at" value="{{ m.ends_at|local_input }}"></label>
+    </div>
+    <p class="hint">{{ _("Times are in {tz}. A summary is emailed when the window ends.", tz=settings.timezone.key) }}</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>{{ _("Probing") }}</legend>
+    <div class="row2">
+      <label>{{ _("Every") }}
+        <select name="interval_s">
+          {% for v, t in [(30, _('30 seconds')), (60, _('1 minute')), (120, _('2 minutes')), (300, _('5 minutes')), (600, _('10 minutes'))] %}
+            <option value="{{ v }}" {{ 'selected' if m.interval_s == v }}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{{ _("Pings per round") }} <input type="number" name="pings" min="1" max="100" value="{{ m.pings }}"></label>
+    </div>
+    <p class="hint">{{ _("Each round sends N pings (one per second) and records median, spread and loss.") }}</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>{{ _("Alerting") }}</legend>
+    <div class="row3">
+      <label>{{ _("Loss ≥ (%)") }} <input type="number" step="any" name="loss_threshold" min="1" max="100" value="{{ m.loss_threshold if m.loss_threshold is not none }}" placeholder="{{ _('off') }}"></label>
+      <label>{{ _("Median ≥ (ms)") }} <input type="number" step="any" name="latency_threshold" min="0" value="{{ m.latency_threshold if m.latency_threshold is not none }}" placeholder="{{ _('off') }}"></label>
+      <label>{{ _("For rounds in a row") }} <input type="number" name="consecutive" min="1" max="100" value="{{ m.consecutive }}"></label>
+    </div>
+    <label>{{ _("Email to (comma separated)") }} <input name="notify_emails" value="{{ m.notify_emails }}" placeholder="noc@example.com, me@example.com"></label>
+    <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if m.alerts_enabled }}> {{ _("Email on alert and recovery") }}</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>{{ _("Other") }}</legend>
+    <label>{{ _("Notes") }} <textarea name="notes" rows="2" placeholder="{{ _('Customer, ticket number, circuit ID…') }}">{{ m.notes }}</textarea></label>
+    <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if m.enabled }}> {{ _("Enabled") }}</label>
+  </fieldset>
+
+  <div class="form-actions">
+    <button class="btn primary">{{ _("Create monitor") if is_new else _("Save changes") }}</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const win = document.getElementById('window');
+  function sync() {
+    const mode = document.querySelector('input[name=mode]:checked').value;
+    win.style.display = mode === 'scheduled' ? '' : 'none';
+  }
+  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', sync));
+  sync();
+</script>
+{% endblock %}

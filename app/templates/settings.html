@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Settings") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ _("Settings") }}</h1></div>
+<p class="muted">{{ _("System settings are read from environment variables (.env). Restart the containers after changing them.") }}</p>
+
+<div class="grid2">
+  <div class="card">
+    <h2>{{ _("Email (SMTP)") }}</h2>
+    <ul class="kv">
+      <li><span>{{ _("Status") }}</span><b>{{ _('configured') if settings.smtp_enabled else _('not configured') }}</b></li>
+      <li><span>{{ _("Server") }}</span><b class="mono">{{ settings.smtp_host or '–' }}:{{ settings.smtp_port }}</b></li>
+      <li><span>{{ _("Security") }}</span><b>{{ 'SSL' if settings.smtp_ssl else ('STARTTLS' if settings.smtp_starttls else _('none')) }}</b></li>
+      <li><span>{{ _("Login") }}</span><b>{{ settings.smtp_user or '–' }}</b></li>
+      <li><span>{{ _("From") }}</span><b>{{ settings.smtp_from }}</b></li>
+    </ul>
+    <form method="post" action="/settings/test-email" class="inline">
+      <input name="to" type="email" value="{{ user.email }}" placeholder="you@example.com" required>
+      <button class="btn">{{ _("Send test email") }}</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>{{ _("Single sign-on (OIDC)") }}</h2>
+    <ul class="kv">
+      <li><span>{{ _("Status") }}</span><b>{{ _('enabled') if settings.oidc_enabled else _('not configured') }}</b></li>
+      <li><span>Issuer</span><b class="mono">{{ settings.oidc_issuer or '–' }}</b></li>
+      <li><span>Client ID</span><b class="mono">{{ settings.oidc_client_id or '–' }}</b></li>
+      <li><span>Redirect URI</span><b class="mono">{{ settings.base_url }}/auth/oidc/callback</b></li>
+      <li><span>{{ _("Admin group") }}</span><b>{{ settings.oidc_admin_group or _('– (promote users manually)') }}</b></li>
+      <li><span>{{ _("Local login") }}</span><b>{{ _('allowed') if settings.local_login_enabled else _('disabled') }}</b></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>{{ _("General") }}</h2>
+    <ul class="kv">
+      <li><span>Base URL</span><b class="mono">{{ settings.base_url }}</b></li>
+      <li><span>{{ _("Time zone") }}</span><b>{{ settings.timezone.key }}</b></li>
+      <li><span>{{ _("Default language") }}</span><b>{{ languages.get(settings.default_language, settings.default_language) }}</b></li>
+      <li><span>{{ _("Data retention") }}</span><b>{{ _("{days} days", days=settings.retention_days) }}</b></li>
+    </ul>
+  </div>
+</div>
+{% endblock %}

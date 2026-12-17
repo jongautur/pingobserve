@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""All configuration comes from environment variables (see .env.example)."""
+
+import os
+from zoneinfo import ZoneInfo
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    val = os.getenv(name)
+    if val is None or val == "":
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
+
+
+INSECURE_DEFAULT_SECRET = "dev-insecure-change-me"  # noqa: S105 – only used to warn when unset
+
+
+class Settings:
+    database_url = os.getenv("DATABASE_URL", "postgresql://pingobserve:pingobserve@db:5432/pingobserve")
+    secret_key = os.getenv("SECRET_KEY", INSECURE_DEFAULT_SECRET)
+    base_url = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
+    secure_cookies = _bool("SECURE_COOKIES", False)
+    timezone = ZoneInfo(os.getenv("APP_TIMEZONE", "UTC"))
+    retention_days = int(os.getenv("RETENTION_DAYS", "180"))
+    # UI language when the browser doesn't ask for a supported one; also used for emails
+    default_language = os.getenv("DEFAULT_LANGUAGE", "en")
+    # AGPL §13: users interacting over the network must be offered the source code.
+    # Point this at your fork if you run a modified version.
+    source_url = os.getenv("SOURCE_URL", "https://github.com/jongautur/pingobserve")
+
+    # Default local admin (created only when the users table is empty)
+    default_admin_user = os.getenv("DEFAULT_ADMIN_USER", "admin")
+    default_admin_password = os.getenv("DEFAULT_ADMIN_PASSWORD", "admin")
+
+    # OIDC
+    oidc_issuer = os.getenv("OIDC_ISSUER", "").rstrip("/")
+    oidc_client_id = os.getenv("OIDC_CLIENT_ID", "")
+    oidc_client_secret = os.getenv("OIDC_CLIENT_SECRET", "")
+    oidc_scopes = os.getenv("OIDC_SCOPES", "openid email profile")
+    oidc_display_name = os.getenv("OIDC_DISPLAY_NAME", "SSO")
+    oidc_groups_claim = os.getenv("OIDC_GROUPS_CLAIM", "groups")
+    oidc_admin_group = os.getenv("OIDC_ADMIN_GROUP", "")
+    # Allow local password login when OIDC is configured (keep on until SSO works)
+    local_login_enabled = _bool("LOCAL_LOGIN_ENABLED", True)
+
+    # SMTP
+    smtp_host = os.getenv("SMTP_HOST", "")
+    smtp_port = int(os.getenv("SMTP_PORT", "25"))
+    smtp_user = os.getenv("SMTP_USER", "")
+    smtp_password = os.getenv("SMTP_PASSWORD", "")
+    smtp_starttls = _bool("SMTP_STARTTLS", False)
+    smtp_ssl = _bool("SMTP_SSL", False)
+    smtp_from = os.getenv("SMTP_FROM", "pingobserve@localhost")
+
+    # Prober tuning
+    fping_chunk = int(os.getenv("FPING_CHUNK", "50"))
+    fping_concurrency = int(os.getenv("FPING_CONCURRENCY", "32"))
+
+    @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id)
+
+    @property
+    def smtp_enabled(self) -> bool:
+        return bool(self.smtp_host)
+
+
+settings = Settings()

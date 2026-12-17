@@ -1,0 +1,33 @@
+[project]
+name = "pingobserve"
+version = "0.1.0"
+description = "SmokePing-style latency and packet-loss monitoring with a web UI"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Jón Gautur" }]
+
+[project.urls]
+Homepage = "https://github.com/jongautur/pingobserve"
+Issues = "https://github.com/jongautur/pingobserve/issues"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["app/static/vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "A", "N"]
+ignore = [
+    "S608",  # SQL is built only from fixed column names; values always go through parameters
+    "B008",  # FastAPI's Depends() in defaults is the intended pattern
+    "N818",  # control-flow exceptions (LoginRequired) read better without an Error suffix
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S603"]
+"scripts/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

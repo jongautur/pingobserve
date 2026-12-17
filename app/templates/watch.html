@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Quick watch") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>{{ _("Quick watch") }}</h1>
+  <p class="muted">{{ _("Order a time-limited watch on a host. It starts by itself, stops by itself and emails you a summary when it ends.") }}</p>
+
+  <form method="post" class="stack">
+    <label>{{ _("Host or IP") }} <input name="host" class="mono" value="{{ form.host or '' }}" placeholder="{{ _('e.g. customer CPE IP') }}" required autofocus></label>
+    <label>{{ _("Name / reference") }} <input name="name" value="{{ form.name or '' }}" placeholder="{{ _('e.g. Customer 12345 – intermittent drops') }}"></label>
+
+    <label>{{ _("Watch for") }}
+      <select name="hours">
+        {% for v, t in durations %}<option value="{{ v }}" {{ 'selected' if (form.hours or '8') == v }}>{{ _(t) }}</option>{% endfor %}
+      </select>
+    </label>
+
+    <div class="radio-row">
+      <label class="radio"><input type="radio" name="start_mode" value="now" {{ 'checked' if form.start_mode != 'later' }}> {{ _("Start now") }}</label>
+      <label class="radio"><input type="radio" name="start_mode" value="later" {{ 'checked' if form.start_mode == 'later' }}> {{ _("Start at…") }}</label>
+    </div>
+    <label id="start-at">{{ _("Start time ({tz})", tz=settings.timezone.key) }} <input type="datetime-local" name="starts_at" value="{{ form.starts_at or '' }}"></label>
+
+    <label>{{ _("Email report to") }} <input name="notify_emails" value="{{ form.notify_emails or '' }}" placeholder="you@example.com" required></label>
+    <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if form.alerts_enabled }}> {{ _("Also email me immediately if it goes bad (≥10% loss, 3 rounds in a row)") }}</label>
+    <label>{{ _("Notes") }} <textarea name="notes" rows="2" placeholder="{{ _('Ticket number, what the customer reports…') }}">{{ form.notes or '' }}</textarea></label>
+
+    <button class="btn primary">{{ _("Start watching") }}</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const at = document.getElementById('start-at');
+  function sync() { at.style.display = document.querySelector('input[name=start_mode]:checked').value === 'later' ? '' : 'none'; }
+  document.querySelectorAll('input[name=start_mode]').forEach(r => r.addEventListener('change', sync));
+  sync();
+</script>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Monitors") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ _("Monitors") }}</h1>
+  <div class="actions">
+    <input type="search" id="filter" placeholder="{{ _('Filter…') }}" autocomplete="off">
+    <a class="btn" href="/watch">{{ _("Quick watch") }}</a>
+    <a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a>
+  </div>
+</div>
+
+<div id="monitors" hx-get="/" hx-trigger="every 15s" hx-swap="innerHTML">
+  {% include "_monitor_table.html" %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const filter = document.getElementById('filter');
+  function applyFilter() {
+    const q = filter.value.trim().toLowerCase();
+    document.querySelectorAll('#monitors tbody tr[data-search]').forEach(tr => {
+      tr.style.display = !q || tr.dataset.search.includes(q) ? '' : 'none';
+    });
+  }
+  filter.addEventListener('input', applyFilter);
+  document.body.addEventListener('htmx:afterSwap', applyFilter);
+  document.addEventListener('click', e => {
+    const tr = e.target.closest('tr[data-href]');
+    if (tr && !e.target.closest('a,button,form')) location.href = tr.dataset.href;
+  });
+</script>
+{% endblock %}

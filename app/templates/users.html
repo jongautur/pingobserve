@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Users") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ _("Users") }}</h1></div>
+
+<div class="card">
+  <table class="table">
+    <thead><tr><th>{{ _("Username") }}</th><th>{{ _("Email") }}</th><th>{{ _("Login") }}</th><th>{{ _("Role") }}</th><th>{{ _("Last login") }}</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td>{{ u.username }}{% if u.id == user.id %} <span class="muted">({{ _("you") }})</span>{% endif %}</td>
+        <td>{{ u.email or '–' }}</td>
+        <td>{{ 'SSO' if u.auth_source == 'oidc' else _('local') }}{% if u.must_change_password %} <span class="muted">· {{ _("temporary password") }}</span>{% endif %}</td>
+        <td>{{ _('admin') if u.is_admin else _('user') }}</td>
+        <td class="muted">{{ u.last_login|ago }}</td>
+        <td class="right nowrap">
+          {% if u.id != user.id %}
+            <form method="post" action="/users/{{ u.id }}/admin"><button class="btn small">{{ _("Remove admin") if u.is_admin else _("Make admin") }}</button></form>
+            {% if u.auth_source == 'local' %}
+              <form method="post" action="/users/{{ u.id }}/reset"><button class="btn small">{{ _("Reset password") }}</button></form>
+            {% endif %}
+            <form method="post" action="/users/{{ u.id }}/delete" data-confirm="{{ _('Delete this user?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card narrow">
+  <h2>{{ _("Add local user") }}</h2>
+  <p class="muted">{{ _("A temporary password is generated; they must change it at first login.") }}
+  {% if settings.oidc_enabled %}{{ _("SSO users are created automatically the first time they log in.") }}{% endif %}</p>
+  <form method="post" action="/users" class="stack">
+    <label>{{ _("Username") }} <input name="username" required></label>
+    <label>{{ _("Email") }} <input name="email" type="email"></label>
+    <label class="check"><input type="checkbox" name="is_admin"> {{ _("Admin") }}</label>
+    <button class="btn primary">{{ _("Create user") }}</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

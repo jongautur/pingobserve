@@ -1,0 +1,61 @@
+name: pingobserve
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pingobserve
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pingobserve}
+      POSTGRES_DB: pingobserve
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pingobserve -d pingobserve"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://pingobserve:${POSTGRES_PASSWORD:-pingobserve}@db:5432/pingobserve
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://pingobserve:${POSTGRES_PASSWORD:-pingobserve}@db:5432/pingobserve
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+    cap_add:
+      - NET_RAW
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Catches all outgoing email for testing: http://localhost:8025
+  # Remove this service (and set SMTP_* in .env) when using a real mail server.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
+volumes:
+  dbdata:

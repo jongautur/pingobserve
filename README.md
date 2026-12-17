@@ -1,0 +1,104 @@
+# Ping Observe
+
+[![CI](https://github.com/jongautur/pingobserve/actions/workflows/ci.yml/badge.svg)](https://github.com/jongautur/pingobserve/actions/workflows/ci.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+
+**Latency and packet-loss monitoring with a web UI.** You set it up in the browser, not in config files.
+
+Ping Observe measures your network the way [SmokePing](https://oss.oetiker.ch/smokeping/) does:
+it sends several pings per round and graphs the median latency together with the spread of all replies, the "smoke".
+Unlike SmokePing, monitors are managed in the browser and changes take effect immediately, with no config files and no restarts.
+
+## Features
+
+- **Continuous monitors.** Always on, for core links, upstreams and important customers.
+- **Quick watch (*Snögg vöktun*).** Watch a host for a few hours, overnight or for a week. It starts and stops on its own and emails a summary at the end.
+  Handy when a customer reports "it drops in the evenings".
+- **Smoke graphs.** Median latency, RTT spread bands (min–max, 10–90%, 25–75%) and packet loss, from 1 hour to 1 year, with zoom.
+- **Email alerts.** Loss or latency thresholds, with "N bad rounds in a row" to avoid noise. A recovery email follows when it's OK again.
+- **Login.** Local users (default `admin`/`admin`, which must be changed on first login) and OIDC single sign-on: Entra ID, Keycloak, Authentik, Google and others.
+- **Scales.** fping probes targets in parallel batches, and measurements go into TimescaleDB, so thousands of targets are fine.
+- **Languages.** English and Icelandic, and it's easy to add more (see [CONTRIBUTING.md](CONTRIBUTING.md#translations)).
+
+## Quick start
+
+You need Docker with the Compose plugin.
+
+```bash
+git clone https://github.com/jongautur/pingobserve.git
+cd pingobserve
+cp .env.example .env        # at least set SECRET_KEY
+docker compose up -d --build
+```
+
+- UI: http://localhost:8000. Log in with `admin` / `admin`; you'll be asked to set a new password.
+- Test inbox: http://localhost:8025. Out of the box, every email is caught here by [mailpit](https://mailpit.axllent.org/).
+
+## How it works
+
+```
+ browser ──► web (FastAPI, Jinja2, htmx, uPlot) ──┐
+                                                  ├──► PostgreSQL + TimescaleDB
+ worker (scheduler, fping, alerts, email) ────────┘
+```
+
+- **Probing:** every *interval* seconds, each target gets *N* pings, one per second (`fping -C N`).
+  Each round stores loss, min, max, average, median and the 10th/25th/75th/90th percentiles, plus every raw RTT.
+- **No restarts:** the worker re-reads monitors from the database every 2 seconds, so anything changed in the UI applies on the next round.
+- **Alerting:** a round counts as *bad* if there are no replies, loss ≥ the loss threshold, or median ≥ the latency threshold.
+  After *N* bad rounds in a row the monitor goes to **alert** and an email is sent. The first good round sends a **recovery** email.
+- **Retention:** raw measurements are kept for `RETENTION_DAYS` (default 180). Longer graph ranges are averaged on the fly.
+
+## Configuration
+
+Everything is set through environment variables in `.env`. See [`.env.example`](.env.example) for the full list.
+
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Session signing key. **Required**: use a long random value. |
+| `POSTGRES_PASSWORD` | Database password. |
+| `BASE_URL` | Public URL, used for links in emails and the OIDC redirect. |
+| `APP_TIMEZONE` | Time zone for display, schedules and emails (default `UTC`). |
+| `DEFAULT_LANGUAGE` | `en` or `is`. Used for emails and when the browser doesn't ask for a supported language. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_STARTTLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Real mail server. If unset, mail goes to the bundled mailpit. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Enables SSO. Register `${BASE_URL}/auth/oidc/callback` as the redirect URI. |
+| `OIDC_ADMIN_GROUP` | Members of this group (from the `groups` claim) become admins. |
+| `LOCAL_LOGIN_ENABLED` | Set to `false` once SSO works, to allow SSO logins only. |
+| `RETENTION_DAYS` | How long raw measurements are kept. |
+| `SOURCE_URL` | Link to the source code in the footer. Point it at your fork if you run a modified version (see [License](#license)). |
+
+OIDC issuer examples:
+- Microsoft Entra ID: `https://login.microsoftonline.com/<tenant-id>/v2.0`. For `OIDC_ADMIN_GROUP`, add the groups claim in the app registration; the value is the group's object ID.
+- Keycloak: `https://keycloak.example.com/realms/<realm>`
+- Authentik: `https://authentik.example.com/application/o/<slug>/`
+
+## Production checklist
+
+- [ ] Set `SECRET_KEY` and `POSTGRES_PASSWORD` in `.env`.
+- [ ] Serve over HTTPS behind a reverse proxy (nginx, Caddy, Traefik), and set `SECURE_COOKIES=true` and `BASE_URL=https://…`.
+- [ ] Configure real `SMTP_*` settings and remove the `mailpit` service from `docker-compose.yml`.
+- [ ] Configure OIDC, then consider `LOCAL_LOGIN_ENABLED=false`.
+
+See [SECURITY.md](SECURITY.md) for more.
+
+## Roadmap
+
+- More probe types: TCP connect, HTTP(S), DNS, and a traceroute/MTR snapshot when an alert fires
+- More notification channels: Slack, Teams, generic webhooks, SMS
+- Groups and tags (per customer, per PoP), bulk import from CSV, NetBox or an existing SmokePing config
+- Remote probes, to measure from several locations
+- A JSON API for automation
+- CSRF tokens, login rate limiting, audit log
+
+Ideas and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Ping Observe is free software, licensed under the [GNU Affero General Public License v3.0 or later](LICENSE).
+
+In short, you can use, modify and redistribute it, including commercially.
+If you run a **modified** version as a service that other people use over a network, you must make your modified source code available to them (AGPL §13).
+The footer links to the source code; set `SOURCE_URL` to your fork so that link stays correct.
+
+Bundled third-party libraries keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Ping Observe isn't affiliated with the SmokePing project.

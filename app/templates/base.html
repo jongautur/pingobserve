@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="{{ current_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Ping Observe{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% if user %}
+<header class="topbar">
+  <a href="/" class="brand"><span class="logo">◉</span> Ping Observe</a>
+  <nav>
+    <a href="/" class="{{ 'active' if request.url.path == '/' }}">{{ _("Monitors") }}</a>
+    <a href="/watch" class="{{ 'active' if request.url.path == '/watch' }}">{{ _("Quick watch") }}</a>
+    {% if user.is_admin %}
+      <a href="/users" class="{{ 'active' if request.url.path.startswith('/users') }}">{{ _("Users") }}</a>
+      <a href="/settings" class="{{ 'active' if request.url.path.startswith('/settings') }}">{{ _("Settings") }}</a>
+    {% endif %}
+  </nav>
+  <div class="me">
+    {% if user.auth_source == 'local' %}<a href="/account/password" title="{{ _('Account') }}">{{ user.username }}</a>{% else %}<span>{{ user.username }}</span>{% endif %}
+    <form method="post" action="/logout"><button class="link">{{ _("Log out") }}</button></form>
+  </div>
+</header>
+{% endif %}
+<main class="{% block main_class %}container{% endblock %}">
+  {% for kind, msg in flashes %}
+    <div class="flash flash-{{ kind }}">{{ msg }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="footer">
+  <span>Ping Observe {{ version }}</span>
+  <span>·</span>
+  <a href="{{ settings.source_url }}" rel="noopener">{{ _("Source code") }}</a>
+  <span>(AGPL-3.0)</span>
+  <span>·</span>
+  {% for code, label in languages.items() %}
+    {% if code == current_language() %}<b>{{ label }}</b>{% else %}<a href="/lang/{{ code }}?next={{ request.url.path }}">{{ label }}</a>{% endif %}
+  {% endfor %}
+</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>

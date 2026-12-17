@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ m.name }} · Ping Observe{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css">{% endblock %}
+{% block content %}
+{% set p = phase(m) %}
+{% set phase_labels = {'alert': _('alert'), 'ok': _('ok'), 'unknown': _('unknown'), 'pending': _('pending'), 'paused': _('paused'), 'finished': _('finished')} %}
+{% set event_labels = {'alert': _('alert'), 'recovery': _('recovery'), 'summary': _('summary'), 'info': _('info')} %}
+<div class="page-head">
+  <div>
+    <h1>{{ m.name }} <span class="badge b-{{ p }}">{{ phase_labels.get(p, p) }}</span></h1>
+    <div class="muted"><span class="mono">{{ m.host }}</span> · {{ _("ping every {interval}s × {pings}", interval=m.interval_s, pings=m.pings) }}
+      {% if m.mode == 'scheduled' %} · {{ _("window") }} {{ m.starts_at|dt }} → {{ m.ends_at|dt }}{% endif %}
+      {% if m.state_since and p in ['ok','alert'] %} · {{ _("{state} since {ago}", state=phase_labels[p], ago=m.state_since|ago) }}{% endif %}
+    </div>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/monitors/{{ m.id }}/edit">{{ _("Edit") }}</a>
+    <form method="post" action="/monitors/{{ m.id }}/toggle"><button class="btn">{{ _("Pause") if m.enabled else _("Resume") }}</button></form>
+    <form method="post" action="/monitors/{{ m.id }}/delete" data-confirm="{{ _('Delete this monitor and all its data?') }}"><button class="btn danger">{{ _("Delete") }}</button></form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="chart-head">
+    <div class="seg" id="ranges">
+      {% if m.mode == 'scheduled' %}<button data-range="window">{{ _("Window") }}</button>{% endif %}
+      {% for r in ['1h','3h','12h','24h','7d','30d','1y'] %}<button data-range="{{ r }}">{{ r }}</button>{% endfor %}
+    </div>
+    <div class="legend-note">
+      <span class="sw sw-med"></span> {{ _("median") }}
+      <span class="sw sw-smoke"></span> {{ _("spread (min–max, 10–90%, 25–75%)") }}
+      <span class="sw sw-loss"></span> {{ _("loss %") }}
+    </div>
+  </div>
+  <div id="chart" data-monitor="{{ m.id }}" data-range="{{ default_range }}"
+       data-i18n='{{ {"rounds": _("Rounds"), "avg_median": _("Avg median"), "best": _("Best"), "worst": _("Worst"), "avg_loss": _("Avg loss"), "rounds_with_loss": _("Rounds with loss"), "median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <h2>{{ _("Last round") }}</h2>
+    {% if last %}
+      <p class="muted">{{ last.time|dt('%Y-%m-%d %H:%M:%S') }} ({{ last.time|ago }})</p>
+      <p>{{ _("{received}/{sent} replies", received=last.received, sent=last.sent) }} · {{ _("loss") }} <b>{{ '%.0f'|format(last.loss) }}%</b> ·
+         {{ _("median") }} <b>{{ last.median|ms }}</b> · min {{ last.min|ms }} · max {{ last.max|ms }}</p>
+      <div class="rtts mono">
+        {% for r in last.rtts %}<span class="{{ 'lost' if r is none }}">{{ '%.1f'|format(r) if r is not none else _('lost') }}</span>{% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">{{ _("No data yet.") }}{% if p == 'pending' %} {{ _("The window hasn't started.") }}{% endif %}</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>{{ _("Alerting") }}</h2>
+    <ul class="kv">
+      <li><span>{{ _("Loss threshold") }}</span><b>{{ ('%.0f%%'|format(m.loss_threshold)) if m.loss_threshold is not none else _('off') }}</b></li>
+      <li><span>{{ _("Median threshold") }}</span><b>{{ ('%.0f ms'|format(m.latency_threshold)) if m.latency_threshold is not none else _('off') }}</b></li>
+      <li><span>{{ _("Rounds in a row") }}</span><b>{{ m.consecutive }}</b></li>
+      <li><span>{{ _("Email") }}</span><b>{{ m.notify_emails or '–' }}{% if not m.alerts_enabled %} ({{ _("summary only") }}){% endif %}</b></li>
+    </ul>
+    {% if m.notes %}<p class="notes">{{ m.notes }}</p>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>{{ _("Events") }}</h2>
+  {% if events %}
+  <table class="table compact">
+    <tbody>
+    {% for e in events %}
+      <tr>
+        <td class="muted nowrap">{{ e.time|dt('%Y-%m-%d %H:%M') }}</td>
+        <td><span class="badge b-ev-{{ e.kind }}">{{ event_labels.get(e.kind, e.kind) }}</span></td>
+        <td>{{ e.message }}</td>
+        <td class="muted">{{ '✉ ' ~ _('sent') if e.emailed }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">{{ _("No events yet.") }}</p>{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/uPlot.iife.min.js"></script>
+<script src="/static/chart.js"></script>
+<script src="/static/confirm.js"></script>
+{% endblock %}

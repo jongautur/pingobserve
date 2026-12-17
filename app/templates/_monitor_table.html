@@ -1,0 +1,45 @@
+{% set phase_labels = {'alert': _('alert'), 'ok': _('ok'), 'unknown': _('unknown'), 'pending': _('pending'), 'paused': _('paused'), 'finished': _('finished')} %}
+<div class="summary">
+  {% for p in ['alert','ok','unknown','pending','paused','finished'] %}
+    {% if counts.get(p) %}<span class="badge b-{{ p }}">{{ counts[p] }} {{ phase_labels[p] }}</span>{% endif %}
+  {% endfor %}
+  {% if not monitors %}<span class="muted">{{ _("Nothing here yet.") }}</span>{% endif %}
+</div>
+
+{% if monitors %}
+<table class="table">
+  <thead>
+    <tr>
+      <th>{{ _("Status") }}</th><th>{{ _("Name") }}</th><th>{{ _("Target") }}</th><th>{{ _("Type") }}</th>
+      <th class="num">{{ _("Median") }}</th><th class="num">{{ _("Loss") }}</th><th>{{ _("Last check") }}</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for m in monitors %}
+    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ m.host ~ ' ' ~ m.notes)|lower }}" class="row-{{ m.phase }}">
+      <td><span class="badge b-{{ m.phase }}">{{ phase_labels.get(m.phase, m.phase) }}</span></td>
+      <td><a href="/monitors/{{ m.id }}">{{ m.name }}</a></td>
+      <td class="mono">{{ m.host }}</td>
+      <td>
+        {% if m.mode == 'scheduled' %}
+          <span title="{{ m.starts_at|dt }} → {{ m.ends_at|dt }}">⏱ {{ _("until {time}", time=m.ends_at|dt('%d.%m. %H:%M')) }}</span>
+        {% else %}{{ _("continuous") }}{% endif %}
+      </td>
+      <td class="num">{{ m.last_median|ms }}</td>
+      <td class="num {{ 'bad' if m.last_loss and m.last_loss > 0 }}">{% if m.last_loss is not none %}{{ '%.0f'|format(m.last_loss) }}%{% else %}–{% endif %}</td>
+      <td class="muted">{{ m.last_time|ago }}</td>
+      <td class="right">
+        <form method="post" action="/monitors/{{ m.id }}/toggle">
+          <button class="btn small">{{ _("Pause") if m.enabled else _("Resume") }}</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card empty">
+  <p>{{ _("No monitors yet. Add a permanent one, or order a time-limited watch.") }}</p>
+  <p><a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a> <a class="btn" href="/watch">{{ _("Quick watch") }}</a></p>
+</div>
+{% endif %}
