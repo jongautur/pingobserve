@@ -1,0 +1,72 @@
+{
+  "realm": "pingobserve",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "groups": [
+    { "name": "pingobserve-admins" },
+    { "name": "pingobserve-users" },
+    { "name": "other-team" }
+  ],
+  "clients": [
+    {
+      "clientId": "pingobserve",
+      "name": "Ping Observe (dev)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8000/auth/oidc/callback"],
+      "webOrigins": ["http://localhost:8000"],
+      "attributes": { "post.logout.redirect.uris": "http://localhost:8000/*" },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Admin",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "alice-dev-pass", "temporary": false }],
+      "groups": ["/pingobserve-admins"]
+    },
+    {
+      "username": "bob",
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "User",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "bob-dev-pass", "temporary": false }],
+      "groups": ["/pingobserve-users"]
+    },
+    {
+      "username": "mallory",
+      "email": "mallory@example.com",
+      "emailVerified": true,
+      "firstName": "Mallory",
+      "lastName": "Outsider",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "mallory-dev-pass", "temporary": false }],
+      "groups": ["/other-team"]
+    }
+  ]
+}

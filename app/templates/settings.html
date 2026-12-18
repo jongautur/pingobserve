@@ -27,6 +27,7 @@
       <li><span>Issuer</span><b class="mono">{{ settings.oidc_issuer or '–' }}</b></li>
       <li><span>Client ID</span><b class="mono">{{ settings.oidc_client_id or '–' }}</b></li>
       <li><span>Redirect URI</span><b class="mono">{{ settings.base_url }}/auth/oidc/callback</b></li>
+      <li><span>{{ _("Allowed groups") }}</span><b>{{ settings.oidc_allowed_groups|join(', ') or _('– (everyone the provider lets in)') }}</b></li>
       <li><span>{{ _("Admin group") }}</span><b>{{ settings.oidc_admin_group or _('– (promote users manually)') }}</b></li>
       <li><span>{{ _("Local login") }}</span><b>{{ _('allowed') if settings.local_login_enabled else _('disabled') }}</b></li>
     </ul>

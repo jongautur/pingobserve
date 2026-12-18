@@ -94,6 +94,9 @@ ALTER TABLE monitors ADD COLUMN IF NOT EXISTS http_keyword    TEXT NOT NULL DEFA
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS verify_tls      BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS timeout_ms      INT NOT NULL DEFAULT 5000;    -- tcp + http
 ALTER TABLE measurements ADD COLUMN IF NOT EXISTS detail      TEXT;  -- why attempts failed, e.g. "HTTP 503"
+
+-- v0.3: disabled users can't log in and are logged out immediately.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE;
 """
 
 

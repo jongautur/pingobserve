@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] – 2026-12-17
+
+### Added
+- `OIDC_ALLOWED_GROUPS`: only members of these groups (or of `OIDC_ADMIN_GROUP`) can log in with SSO.
+  Anyone else is refused and no account is created for them.
+- Users can be **disabled**. A disabled user is logged out immediately and can't log in, whether local or SSO.
+  For SSO users this replaces deleting, which only had them recreated at their next login.
+- Development Keycloak (`dev/keycloak/`) with a ready-made realm and test users, plus an end-to-end OIDC test that runs in CI.
+
 ## [0.2.0] – 2026-12-17
 
 ### Added

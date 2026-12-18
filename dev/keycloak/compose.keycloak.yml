@@ -1,0 +1,36 @@
+# Development only: a local Keycloak to try and test OIDC login.
+#
+#   docker compose -f docker-compose.yml -f dev/keycloak/compose.keycloak.yml up -d --build
+#
+# Keycloak admin console: http://keycloak.localhost:8080  (admin / admin)
+# Test users (realm "pingobserve"), see dev/keycloak/README.md.
+#
+# "keycloak.localhost" works both in your browser (*.localhost always means this machine)
+# and inside the containers (network alias below), so the issuer URL is the same everywhere.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://keycloak.localhost:8080
+      KC_HTTP_PORT: "8080"
+    volumes:
+      - ./dev/keycloak/realm-pingobserve.json:/opt/keycloak/data/import/realm-pingobserve.json:ro
+    ports:
+      - "8080:8080"
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+
+  web:
+    environment:
+      BASE_URL: http://localhost:8000
+      OIDC_ISSUER: http://keycloak.localhost:8080/realms/pingobserve
+      OIDC_CLIENT_ID: pingobserve
+      OIDC_CLIENT_SECRET: dev-client-secret
+      OIDC_DISPLAY_NAME: Keycloak (dev)
+      OIDC_ALLOWED_GROUPS: pingobserve-users
+      OIDC_ADMIN_GROUP: pingobserve-admins

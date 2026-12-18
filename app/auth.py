@@ -27,6 +27,22 @@ if settings.oidc_enabled:
     )
 
 
+def normalize_groups(claim) -> set[str]:
+    """Groups claim -> set of names. Accepts a list or a single string; strips Keycloak's leading '/'."""
+    if not claim:
+        return set()
+    if isinstance(claim, str):
+        claim = [claim]
+    return {str(g).strip().strip("/") for g in claim if str(g).strip()}
+
+
+def group_allowed(groups: set[str], is_admin: bool) -> bool:
+    """With OIDC_ALLOWED_GROUPS set, only members (or admins) may log in."""
+    if not settings.oidc_allowed_groups or is_admin:
+        return True
+    return bool(groups & set(settings.oidc_allowed_groups))
+
+
 def _login(request: Request, user_id: int) -> None:
     nxt = request.session.get("next")
     request.session.clear()  # avoid session fixation
@@ -56,6 +72,9 @@ def login_submit(request: Request, username: str = Form(...), password: str = Fo
     if not user or not verify_password(password, user["password_hash"]):
         flash(request, _("Wrong username or password."), "error")
         return render(request, "login.html", status_code=401)
+    if user["disabled"]:
+        flash(request, _("Your account is disabled. Contact an administrator."), "error")
+        return render(request, "login.html", status_code=403)
     _login(request, user["id"])
     return RedirectResponse(safe_next(request.session.pop("next", None)), status_code=303)
 
@@ -91,11 +110,21 @@ async def oidc_callback(request: Request):
     sub = info["sub"]
     email = info.get("email") or ""
     wanted = info.get("preferred_username") or email or sub
-    groups = info.get(settings.oidc_groups_claim) or []
-    is_admin_claim = bool(settings.oidc_admin_group) and settings.oidc_admin_group in groups
+    groups = normalize_groups(info.get(settings.oidc_groups_claim))
+    admin_group = settings.oidc_admin_group.strip("/")
+    is_admin_claim = bool(admin_group) and admin_group in groups
+
+    if not group_allowed(groups, is_admin_claim):
+        log.warning("OIDC login refused for %s: not in OIDC_ALLOWED_GROUPS (groups=%s)", wanted, sorted(groups))
+        flash(request, _("Your account is not allowed to use Ping Observe. Ask an administrator for access."), "error")
+        return RedirectResponse("/login", status_code=303)
 
     with db.conn() as c:
         user = c.execute("SELECT * FROM users WHERE oidc_sub = %s", (sub,)).fetchone()
+        if user and user["disabled"]:
+            log.warning("OIDC login refused for disabled user %s", user["username"])
+            flash(request, _("Your account is disabled. Contact an administrator."), "error")
+            return RedirectResponse("/login", status_code=303)
         if user:
             # Group membership in the IdP is authoritative when OIDC_ADMIN_GROUP is set.
             is_admin = is_admin_claim if settings.oidc_admin_group else user["is_admin"]

@@ -40,6 +40,9 @@ class Settings:
     oidc_display_name = os.getenv("OIDC_DISPLAY_NAME", "SSO")
     oidc_groups_claim = os.getenv("OIDC_GROUPS_CLAIM", "groups")
     oidc_admin_group = os.getenv("OIDC_ADMIN_GROUP", "")
+    # Comma-separated groups allowed to log in with SSO (members of OIDC_ADMIN_GROUP always are).
+    # Empty = anyone the identity provider lets through.
+    oidc_allowed_groups = [g.strip().strip("/") for g in os.getenv("OIDC_ALLOWED_GROUPS", "").split(",") if g.strip()]
     # Allow local password login when OIDC is configured (keep on until SSO works)
     local_login_enabled = _bool("LOCAL_LOGIN_ENABLED", True)
 

@@ -586,6 +586,22 @@ def users_toggle_admin(request: Request, uid: int, user: dict = Depends(admin_us
     return RedirectResponse("/users", status_code=303)
 
 
+@app.post("/users/{uid}/disable")
+def users_toggle_disabled(request: Request, uid: int, user: dict = Depends(admin_user)):
+    if uid == user["id"]:
+        flash(request, _("You can't disable yourself."), "error")
+        return RedirectResponse("/users", status_code=303)
+    with db.conn() as c:
+        row = c.execute(
+            "UPDATE users SET disabled = NOT disabled WHERE id = %s RETURNING username, disabled", (uid,)
+        ).fetchone()
+    if row and row["disabled"]:
+        flash(request, _("'{username}' is disabled and has been logged out.", username=row["username"]), "success")
+    elif row:
+        flash(request, _("'{username}' is enabled again.", username=row["username"]), "success")
+    return RedirectResponse("/users", status_code=303)
+
+
 @app.post("/users/{uid}/reset")
 def users_reset(request: Request, uid: int, user: dict = Depends(admin_user)):
     temp = secrets.token_urlsafe(9)

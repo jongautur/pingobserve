@@ -28,7 +28,7 @@ def current_user(request: Request) -> dict:
         raise LoginRequired()
     with db.conn() as c:
         user = c.execute("SELECT * FROM users WHERE id = %s", (uid,)).fetchone()
-    if not user:
+    if not user or user["disabled"]:
         request.session.clear()
         raise LoginRequired()
     if user["must_change_password"] and request.url.path != "/account/password":

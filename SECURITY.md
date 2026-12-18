@@ -19,7 +19,9 @@ Ping Observe is pre-1.0. Only the latest release on `main` gets security fixes.
 - Change the default `admin` / `admin` password; the app forces this on first login.
 - Serve over HTTPS behind a reverse proxy and set `SECURE_COOKIES=true`.
 - Don't expose the database port. The default compose file doesn't publish it.
+- With OIDC, set `OIDC_ALLOWED_GROUPS` so that only the intended people can log in.
 - Once OIDC works, consider setting `LOCAL_LOGIN_ENABLED=false`.
+- To remove someone's access, **disable** them on the Users page. That takes effect immediately, even for open sessions.
 
 Note that any logged-in user can make the server open TCP connections and send HTTP requests to any address it can reach,
 including internal networks. That's the point of a monitoring tool, but it means you should only give accounts to people you trust with that access.

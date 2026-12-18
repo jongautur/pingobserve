@@ -22,6 +22,7 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
 - **Smoke graphs.** Median latency, RTT spread bands (min–max, 10–90%, 25–75%) and packet loss, from 1 hour to 1 year, with zoom.
 - **Email alerts.** Loss or latency thresholds, with "N bad rounds in a row" to avoid noise. A recovery email follows when it's OK again.
 - **Login.** Local users (default `admin`/`admin`, which must be changed on first login) and OIDC single sign-on: Entra ID, Keycloak, Authentik, Google and others.
+  Access can be limited to IdP groups, admin rights can come from a group, and any user can be disabled with one click.
 - **Scales.** fping probes targets in parallel batches, and measurements go into TimescaleDB, so thousands of targets are fine.
 - **Languages.** English and Icelandic, and it's easy to add more (see [CONTRIBUTING.md](CONTRIBUTING.md#translations)).
 
@@ -68,11 +69,14 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 | `DEFAULT_LANGUAGE` | `en` or `is`. Used for emails and when the browser doesn't ask for a supported language. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_STARTTLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Real mail server. If unset, mail goes to the bundled mailpit. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Enables SSO. Register `${BASE_URL}/auth/oidc/callback` as the redirect URI. |
-| `OIDC_ADMIN_GROUP` | Members of this group (from the `groups` claim) become admins. |
+| `OIDC_ALLOWED_GROUPS` | Comma-separated groups allowed to log in with SSO. **Recommended**: without it, anyone your identity provider lets through can log in (for Entra ID, that's the whole tenant). |
+| `OIDC_ADMIN_GROUP` | Members of this group (from the `groups` claim) become admins, and are always allowed to log in. |
 | `LOCAL_LOGIN_ENABLED` | Set to `false` once SSO works, to allow SSO logins only. |
 | `RETENTION_DAYS` | How long raw measurements are kept. |
 | `FPING_CHUNK`, `FPING_CONCURRENCY`, `PROBE_CONCURRENCY` | Tuning for very large installs: ping batch size, parallel fping processes, and parallel TCP/HTTP attempts. |
 | `SOURCE_URL` | Link to the source code in the footer. Point it at your fork if you run a modified version (see [License](#license)). |
+
+To try SSO locally, there's a ready-made Keycloak in [`dev/keycloak/`](dev/keycloak/README.md).
 
 OIDC issuer examples:
 - Microsoft Entra ID: `https://login.microsoftonline.com/<tenant-id>/v2.0`. For `OIDC_ADMIN_GROUP`, add the groups claim in the app registration; the value is the group's object ID.
@@ -84,7 +88,7 @@ OIDC issuer examples:
 - [ ] Set `SECRET_KEY` and `POSTGRES_PASSWORD` in `.env`.
 - [ ] Serve over HTTPS behind a reverse proxy (nginx, Caddy, Traefik), and set `SECURE_COOKIES=true` and `BASE_URL=https://…`.
 - [ ] Configure real `SMTP_*` settings and remove the `mailpit` service from `docker-compose.yml`.
-- [ ] Configure OIDC, then consider `LOCAL_LOGIN_ENABLED=false`.
+- [ ] Configure OIDC with `OIDC_ALLOWED_GROUPS`, then consider `LOCAL_LOGIN_ENABLED=false`.
 
 See [SECURITY.md](SECURITY.md) for more.
 

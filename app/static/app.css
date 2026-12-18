@@ -177,3 +177,4 @@ td form { display: inline; margin: 0; }
 .probe-tag { display: inline-block; font-family: inherit; font-size: .68rem; font-weight: 700; letter-spacing: .04em; padding: .05rem .35rem; border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); vertical-align: middle; }
 td.target { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail { color: #fca5a5; margin-bottom: 0; }
+.row-disabled td { opacity: .55; }

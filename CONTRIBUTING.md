@@ -22,6 +22,8 @@ docker compose up -d --build        # UI on http://localhost:8000, test inbox on
 
 After changing Python code or templates, run `docker compose up -d --build web worker`.
 
+To work on SSO, start the dev Keycloak too; see [`dev/keycloak/README.md`](dev/keycloak/README.md).
+
 For linting and tests you don't need a database:
 
 ```bash

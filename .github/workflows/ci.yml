@@ -32,3 +32,31 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -t pingobserve:ci .
+
+  oidc-e2e:
+    name: OIDC end-to-end (Keycloak)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve keycloak.localhost
+        run: echo "127.0.0.1 keycloak.localhost" | sudo tee -a /etc/hosts
+      - name: Start Ping Observe + Keycloak
+        run: docker compose -f docker-compose.yml -f dev/keycloak/compose.keycloak.yml up -d --build
+      - name: Wait for services
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8000/healthz >/dev/null &&
+            curl -sf http://keycloak.localhost:8080/realms/pingobserve/.well-known/openid-configuration >/dev/null && exit 0
+            sleep 5
+          done
+          docker compose -f docker-compose.yml -f dev/keycloak/compose.keycloak.yml logs
+          exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install httpx
+      - name: Run OIDC test
+        run: python dev/keycloak/e2e_oidc.py
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f dev/keycloak/compose.keycloak.yml logs web keycloak
