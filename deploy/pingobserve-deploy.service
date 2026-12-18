@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy the newest Ping Observe build
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# A user in the docker group. Change to match the host.
+User=pingobserve
+ExecStart=/opt/pingobserve/deploy.sh
+TimeoutStartSec=10min
