@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.routing import Route
 
 from . import (
     __version__,
@@ -21,6 +22,7 @@ from . import (
     db,
     hosts,
     maintenance,
+    mcp_server,
     metrics,
     monitor_types,
     passkeys,
@@ -72,10 +74,13 @@ async def lifespan(app: FastAPI):
                 "SECRET_KEY is not set: anyone could forge a login. Set it in .env (openssl rand -hex 32)."
             )
         log.warning("SECRET_KEY is not set – sessions are insecure. Set it in .env!")
-    yield
+    async with mcp_server.running():
+        yield
 
 
 app = FastAPI(title="Ping Observe", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+# MCP for AI assistants (off unless MCP_ENABLED); see docs/mcp.md
+app.router.routes.append(Route("/mcp", mcp_server.endpoint, methods=["GET", "POST", "DELETE"]))
 
 
 @app.middleware("http")

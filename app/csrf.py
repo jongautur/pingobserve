@@ -19,7 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .config import settings
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
-EXEMPT_PREFIXES = ("/api/",)
+EXEMPT_PREFIXES = ("/api/", "/mcp")
 
 
 def _allowed(method: str, path: str, headers: dict[str, str]) -> bool:

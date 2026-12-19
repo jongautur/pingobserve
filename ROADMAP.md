@@ -20,7 +20,7 @@ settings in one place, browser tests).
   notification channels, status pages and incidents, share links, probes and events, with the OpenAPI
   description as the contract. The web interface moves towards using the same service layer, so the two
   can't drift apart.
-- **MCP server:** a Model Context Protocol endpoint on top of the API, so AI assistants can work with
+- **MCP server** (done on the 0.6 branch): a Model Context Protocol endpoint on top of the API, so AI assistants can work with
   Ping Observe using an API token's permissions: "what is down right now", "why was the Reykjavík link
   slow last night" (graph data, events, MTR paths), acknowledge an alert, plan maintenance, start a
   quick watch. Read-only tokens give read-only tools.

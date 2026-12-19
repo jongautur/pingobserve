@@ -78,24 +78,32 @@ def new_token() -> str:
     return "pa_" + secrets.token_urlsafe(32)
 
 
-def token_auth(authorization: Annotated[str | None, Header()] = None) -> dict:
+def lookup_token(authorization: str | None) -> tuple[dict | None, str]:
+    """The actor for an ``Authorization: Bearer …`` header, or None and why not. Used by the API and /mcp."""
     scheme, _sep, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise HTTPException(401, "missing API token", headers={"WWW-Authenticate": "Bearer"})
+        return None, "missing API token"
     with db.conn() as c:
         row = c.execute(
             """SELECT t.*, u.username, u.disabled, u.is_admin FROM api_tokens t LEFT JOIN users u ON u.id = t.user_id
                WHERE t.token_hash = %s AND t.revoked_at IS NULL""",
-            (hash_token(token),),
+            (hash_token(token.strip()),),
         ).fetchone()
         if row is None or row["disabled"]:
-            raise HTTPException(401, "unknown or revoked API token", headers={"WWW-Authenticate": "Bearer"})
+            return None, "unknown or revoked API token"
         if row["last_used"] is None or datetime.now(UTC) - row["last_used"] > LAST_USED_EVERY:
             c.execute("UPDATE api_tokens SET last_used = now() WHERE id = %s", (row["id"],))
     # An admin token only acts as admin while the user who made it is still an admin.
     scope = row["scope"] if row["scope"] != "admin" or row["is_admin"] else "write"
     return {"id": row["user_id"], "username": f"{row['username'] or '?'} (token {row['name']})", "scope": scope,
-            "is_admin": scope == "admin"}  # fmt: skip
+            "is_admin": scope == "admin"}, ""  # fmt: skip
+
+
+def token_auth(authorization: Annotated[str | None, Header()] = None) -> dict:
+    tok, why = lookup_token(authorization)
+    if tok is None:
+        raise HTTPException(401, why, headers={"WWW-Authenticate": "Bearer"})
+    return tok
 
 
 def writer(tok: dict = Depends(token_auth)) -> dict:

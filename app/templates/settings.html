@@ -52,6 +52,7 @@
       <li><span>REQUIRE_TWO_FACTOR</span><b>{{ _('required for local users') if settings.require_two_factor else _('optional') }}</b></li>
       <li><span>SESSION_IDLE_MINUTES</span><b>{{ _("{n} minutes", n=settings.session_idle_minutes) if settings.session_idle_minutes else _('off (12-hour sessions)') }}</b></li>
       <li><span>SECURE_COOKIES</span><b>{{ _('on') if settings.secure_cookies else _('off') }}</b></li>
+      <li><span>MCP_ENABLED</span><b>{% if settings.mcp_enabled %}<span class="mono">{{ settings.base_url }}/mcp</span>{% else %}{{ _('off') }}{% endif %}</b></li>
       <li><span>BLOCK_PRIVATE_TARGETS</span><b>{{ _('private and loopback refused') if settings.block_private_targets else _('only link-local refused') }}</b></li>
     </ul>
     <p class="hint">{{ _("Logins are rate limited. Users set up two-factor login and passkeys on Account → Security.") }}</p>

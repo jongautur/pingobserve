@@ -52,6 +52,7 @@ Optional security settings (all off by default):
 | `SESSION_IDLE_MINUTES` | Log out after this many minutes without activity. `0` keeps only the 12-hour session limit. | e.g. `30` on shared or wall-mounted screens' admin machines. |
 | `BLOCK_PRIVATE_TARGETS` | Also refuse private and loopback addresses for HTTP, TCP, TLS and DNS checks and webhooks. Link-local (`169.254.0.0/16`, cloud metadata) is always refused. Ping and MTR are never limited. | `true` only on shared or public installs where users shouldn't reach the internal network. **Leave off** to monitor internal routers and servers over TCP/HTTP. |
 | `MAX_BODY_MB` | Largest request accepted (default 10). | Rarely; the CSV import has its own 2 MB limit. |
+| `MCP_ENABLED` | Turns on the MCP server at `${BASE_URL}/mcp`, so AI assistants can query (and with a write token change) monitoring with an API token. See [docs/mcp.md](docs/mcp.md). | `true` only if the user wants to connect Claude or another MCP client. Suggest a **read** token first. |
 
 Logins are always rate limited: after 5 failed attempts for a username (or 20 from one address) within an hour, logins are refused for 1 minute, then 2, 4, 8 … up to an hour.
 
@@ -208,6 +209,7 @@ Schema migrations run automatically at startup behind an advisory lock, so multi
 | Don't know the admin password | `DEFAULT_ADMIN_PASSWORD` was empty: `docker compose logs web \| grep "with the password"`. |
 | "Too many failed attempts" | Login rate limiting; wait the minutes shown. An admin can't lift it early, by design. |
 | Lost phone / passkey | Log in with a recovery code, or ask an admin: **Settings → Users → Turn off 2FA**. |
+| MCP client gets 404 / 401 | 404: `MCP_ENABLED` isn't `true` (restart after changing it). 401: the `Authorization: Bearer <token>` header is missing, or the token was revoked. |
 | Passkeys don't work | `BASE_URL` must be the exact address in the browser (host name, not an IP address), over HTTPS (or `localhost`). |
 | Monitor refused with "link-local" or "internal address" | The target is cloud metadata/link-local (always refused) or private with `BLOCK_PRIVATE_TARGETS=true`. |
 | Probe shows "Can't reach the server" | `PROBE_SERVER_URL` wrong, or the probe can't resolve/reach the web container. Check `docker compose logs probe`. |

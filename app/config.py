@@ -86,6 +86,8 @@ class Settings:
     session_idle_minutes = int(os.getenv("SESSION_IDLE_MINUTES", "0"))
     # Local users must set up two-factor login (authenticator app or passkey) before using the app.
     require_two_factor = _bool("REQUIRE_TWO_FACTOR", False)
+    # The MCP endpoint at /mcp for AI assistants (docs/mcp.md).
+    mcp_enabled = _bool("MCP_ENABLED", False)
     # Refuse monitor targets and webhook URLs on private and loopback addresses too (link-local,
     # e.g. cloud metadata at 169.254.169.254, is always refused). For shared or public installs.
     block_private_targets = _bool("BLOCK_PRIVATE_TARGETS", False)

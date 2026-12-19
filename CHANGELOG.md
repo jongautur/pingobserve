@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## Unreleased (0.6)
 
 ### Added
+- **MCP server** at `/mcp` (off unless `MCP_ENABLED=true`) for Claude and other AI assistants, authenticated
+  with API tokens. Read tools: status, monitors, hosts, graph summaries over any range, events, MTR paths,
+  maintenance and probes; write tools (write tokens): acknowledge, mute, plan maintenance, quick watch and
+  create monitor. They use the same services as the web interface and API, and changes are audited. See
+  docs/mcp.md. New dependency: `mcp` (the official SDK).
 - **Hosts: several checks on one machine.** "Add host" makes a host with ping, TCP ports, an HTTPS check and
   the certificate in one go. Its checks measure the host's address (HTTP checks keep their own URL), and a new
   address moves them all. The monitor list shows each host's checks under it, with the worst state on the host
