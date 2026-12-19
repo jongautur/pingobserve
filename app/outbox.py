@@ -14,7 +14,9 @@ import logging
 from collections.abc import Callable
 from datetime import timedelta
 
-from . import mailer
+from psycopg.types.json import Jsonb
+
+from . import channels, mailer
 
 log = logging.getLogger(__name__)
 
@@ -24,14 +26,33 @@ BATCH = 20
 KEEP_DAYS = 30  # delivered or failed rows are deleted after this
 
 
-def enqueue(c, recipients: list[str], subject: str, body: str, event_id: int | None = None, channel="email"):
-    """Queue a notification inside the caller's transaction. Does nothing without recipients."""
-    if not recipients:
+def enqueue(
+    c,
+    recipients: list[str],
+    subject: str,
+    body: str,
+    event_id: int | None = None,
+    channel: dict | None = None,
+    payload: dict | None = None,
+):
+    """Queue a notification inside the caller's transaction.
+
+    Without ``channel`` it is an email to ``recipients`` (nothing is queued if that list is empty);
+    with one, it goes to that channel (see app/channels.py)."""
+    if channel is None and not recipients:
         return
     c.execute(
-        """INSERT INTO outbox (channel, recipients, subject, body, event_id)
-           VALUES (%s, %s, %s, %s, %s)""",
-        (channel, recipients, subject, body, event_id),
+        """INSERT INTO outbox (channel, channel_id, recipients, subject, body, event_id, payload)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+        (
+            channel["kind"] if channel else "email",
+            channel["id"] if channel else None,
+            recipients if channel is None else [],
+            subject,
+            body,
+            event_id,
+            Jsonb(payload) if payload is not None else None,
+        ),
     )
 
 
@@ -42,29 +63,28 @@ def backoff(attempts: int) -> timedelta:
 Sender = Callable[[dict], None]
 
 
-def send_email(row: dict) -> None:
-    mailer.deliver(row["recipients"], row["subject"], row["body"])
-
-
-SENDERS: dict[str, Sender] = {"email": send_email}
-
-
 def deliver_due(pool_conn, senders: dict[str, Sender] | None = None) -> int:
     """Deliver one batch of due notifications. Returns how many rows were handled."""
-    senders = SENDERS if senders is None else senders
+    senders = channels.SENDERS if senders is None else senders
     with pool_conn() as c:
         rows = c.execute(
-            """UPDATE outbox SET next_attempt_at = now() + %s
-               WHERE id IN (SELECT id FROM outbox
-                            WHERE status = 'pending' AND next_attempt_at <= now()
-                            ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED)
-               RETURNING *""",
+            """WITH leased AS (
+                   UPDATE outbox SET next_attempt_at = now() + %s
+                   WHERE id IN (SELECT id FROM outbox
+                                WHERE status = 'pending' AND next_attempt_at <= now()
+                                ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED)
+                   RETURNING *)
+               SELECT leased.*, ch.config, ch.enabled AS channel_enabled
+               FROM leased LEFT JOIN channels ch ON ch.id = leased.channel_id""",
             (LEASE, BATCH),
         ).fetchall()
 
     for row in sorted(rows, key=lambda r: r["id"]):
         attempts = row["attempts"] + 1
         try:
+            if row["channel_id"] is not None and not row["channel_enabled"]:
+                _finish(pool_conn, row, "skipped", attempts, "channel is disabled")
+                continue
             sender = senders.get(row["channel"])
             if sender is None:
                 raise ValueError(f"unknown channel {row['channel']!r}")

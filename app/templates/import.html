@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Import monitors") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Import monitors") }}</h1>
+    <p class="muted">{{ _("Paste CSV or a SmokePing Targets file, or upload one. You'll see what will be created before anything is.") }}</p>
+  </div>
+  <a class="btn" href="/">{{ _("Cancel") }}</a>
+</div>
+
+<form method="post" enctype="multipart/form-data" class="card form-grid wide">
+  <fieldset>
+    <legend>{{ _("Monitors") }}</legend>
+    <label>{{ _("Paste here") }}
+      <textarea name="text" rows="10" class="mono" placeholder="target,name,tags
+10.0.0.1,Core router,core pop:rvk
+mail.example.com:25,Mail,customer:acme
+https://example.com/health,Web,customer:acme">{{ form.text }}</textarea>
+    </label>
+    <label>{{ _("… or upload a file") }} <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></label>
+    <p class="hint">{{ _("CSV with a header row: target (required), name, tags, interval, attempts, loss_threshold, latency_threshold, consecutive, notify_emails, notes. Without a header each line is target, name, tags. Targets are written as in Quick watch: host for ping, host:port for TCP, or an http(s):// URL.") }}</p>
+    <p class="hint">{{ _("SmokePing: each node with a host becomes a monitor, tagged with the sections above it.") }}</p>
+  </fieldset>
+  <fieldset>
+    <legend>{{ _("For every imported monitor") }}</legend>
+    <div class="row2">
+      <label>{{ _("Add tags") }} <input name="tags" value="{{ form.tags }}" placeholder="imported"></label>
+      <label>{{ _("Every") }}
+        <select name="interval_s">
+          {% for v, t in [(30, _('30 seconds')), (60, _('1 minute')), (120, _('2 minutes')), (300, _('5 minutes'))] %}
+            <option value="{{ v }}" {{ 'selected' if form.interval_s == v }}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <label>{{ _("Email to (unless the row has its own)") }} <input name="notify_emails" value="{{ form.notify_emails }}"></label>
+    <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if form.alerts_enabled }}> {{ _("Notify on alert and recovery") }}</label>
+  </fieldset>
+  <div class="form-actions">
+    <button class="btn {{ 'primary' if rows is none }}" name="action" value="preview">{{ _("Preview") }}</button>
+    {% if rows %}<button class="btn primary" name="action" value="create">{{ _("Create {n} monitor(s)", n=rows|selectattr('ok')|list|length) }}</button>{% endif %}
+  </div>
+
+  {% if rows is not none %}
+  <div>
+    <h2>{{ _("Preview") }} <span class="muted">({{ _("SmokePing Targets") if fmt == 'smokeping' else 'CSV' }})</span></h2>
+    {% set ok = rows|selectattr('ok')|list|length %}
+    {% set dup = rows|selectattr('duplicate')|list|length %}
+    {% set bad = rows|rejectattr('ok')|rejectattr('duplicate')|list|length %}
+    <p>{{ _("{ok} to create, {dup} already exist, {bad} with errors.", ok=ok, dup=dup, bad=bad) }}{% if too_many %} {{ _("Only the first 5,000 rows are imported at a time.") }}{% endif %}</p>
+    {% if rows %}
+    <table class="table compact preview">
+      <thead><tr><th>#</th><th>{{ _("Name") }}</th><th>{{ _("Target") }}</th><th>{{ _("Tags") }}</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'skip' if r.duplicate }}">
+          <td class="muted">{{ r.line }}</td>
+          <td>{{ r.data.name if r.data else '' }}</td>
+          <td class="mono">{% if r.data %}<span class="probe-tag">{{ r.data.probe|upper }}</span> {{ display_target(r.data) }}{% else %}{{ r.target }}{% endif %}</td>
+          <td>{% for t in (r.data.tags if r.data else []) %}<span class="tag small">{{ t }}</span>{% endfor %}</td>
+          <td class="{{ 'err' if r.errors }}">{% if r.errors %}{{ r.errors|join(' ') }}{% elif r.duplicate %}{{ _("already exists") }}{% else %}✓{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+  {% endif %}
+</form>
+{% endblock %}

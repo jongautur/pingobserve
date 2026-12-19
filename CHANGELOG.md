@@ -14,6 +14,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Longer and older graph ranges come from rollups that are kept for 2 years. `RETENTION_DAYS` still works as the old name.
 
 ### Added
+- **Tags.** Monitors get free-form tags (`core`, `customer:acme`, `pop:rvk`). The dashboard filters by tag, status
+  (including muted and in maintenance) and text, and the filter lives in the URL so it can be bookmarked.
+- **Bulk actions** on selected monitors: pause, resume, mute, add or remove a tag, delete.
+- **Bulk import** from CSV (with or without a header) or a SmokePing `Targets` file, with a preview that shows what
+  will be created, what already exists and which rows have errors. SmokePing sections become tags.
+- **Notification channels:** email lists, generic webhooks (JSON, optionally signed with HMAC-SHA256), Slack and
+  Microsoft Teams. A channel gets all monitors, monitors with certain tags, or monitors picked one by one, and has a
+  test button.
+- **Maintenance windows,** one-off or repeating daily or weekly at the same local time, for all monitors, tags or
+  picked monitors. Rounds are still measured, but nothing is sent and uptime ignores them; graphs shade the periods.
+  An alert that is still on when maintenance ends is sent then.
+- **Mute** a monitor for 1 hour, 4 hours, until 08:00 or a week, and **acknowledge** an alert. A recovery is only
+  announced if the alert was.
+- Graphs show uptime for the range.
 - **Separate roles: web, core and probe**, all from one image.
   - Probes need no database: they fetch their monitors from web (ETag, so unchanged config costs a 304) and send
     results back in batches with a token. They keep measuring and buffer results while web is unreachable.

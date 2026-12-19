@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Notification channels") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Notification channels") }}</h1>
+    <p class="muted">{{ _("Where alerts, recoveries and quick-watch summaries go, besides each monitor's own email list.") }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/settings">{{ _("Settings") }}</a>
+    <a class="btn primary" href="/settings/channels/new">+ {{ _("New channel") }}</a>
+  </div>
+</div>
+
+{% if channels %}
+<table class="table">
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Type") }}</th><th>{{ _("Receives") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for ch in channels %}
+    <tr class="{{ 'row-disabled' if not ch.enabled }}">
+      <td><a href="/settings/channels/{{ ch.id }}">{{ ch.name }}</a>{% if not ch.enabled %} <span class="badge b-paused">{{ _("disabled") }}</span>{% endif %}</td>
+      <td>{{ _(kinds[ch.kind]) }}</td>
+      <td>
+        {% if ch.all_monitors %}{{ _("all monitors") }}{% else %}
+          {% for t in ch.tags %}<span class="tag">{{ t }}</span> {% endfor %}
+          {% if ch.picked %}{{ _("{n} picked monitor(s)", n=ch.picked) }}{% endif %}
+          {% if not ch.tags and not ch.picked %}<span class="muted">{{ _("nothing yet: pick it on a monitor, or give it tags") }}</span>{% endif %}
+        {% endif %}
+      </td>
+      <td class="right nowrap">
+        <form method="post" action="/settings/channels/{{ ch.id }}/test"><button class="btn small">{{ _("Send test") }}</button></form>
+        <form method="post" action="/settings/channels/{{ ch.id }}/delete" data-confirm="{{ _('Delete this channel?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card empty"><p>{{ _("No channels yet. Add a Slack or Teams channel, a webhook, or a shared email list such as the NOC's.") }}</p></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

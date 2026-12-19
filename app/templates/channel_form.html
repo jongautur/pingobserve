@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ _("New channel") if is_new else ch.name }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ _("New channel") if is_new else _("Edit channel") }}</h1>
+  <a class="btn" href="/settings/channels">{{ _("Cancel") }}</a>
+</div>
+<form method="post" class="card form-grid">
+  <fieldset>
+    <legend>{{ _("Channel") }}</legend>
+    <div class="row2">
+      <label>{{ _("Name") }} <input name="name" value="{{ ch.name }}" required placeholder="NOC Slack"></label>
+      <label>{{ _("Type") }}
+        <select name="kind" id="kind">
+          {% for k, label in kinds.items() %}<option value="{{ k }}" {{ 'selected' if ch.kind == k }}>{{ _(label) }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <label data-kind="email">{{ _("Email addresses (comma separated)") }} <input name="recipients" value="{{ ch.config.get('recipients', '') }}" placeholder="noc@example.com"></label>
+    <label data-kind="webhook slack teams">{{ _("Webhook URL") }} <input name="url" class="mono" value="{{ ch.config.get('url', '') }}" placeholder="https://hooks.slack.com/services/…"></label>
+    <label data-kind="webhook">{{ _("Signing secret (optional)") }}
+      <input name="secret" type="password" autocomplete="new-password" placeholder="{{ _('stored – leave empty to keep it') if ch.config.get('secret') else '' }}">
+    </label>
+    <p class="hint" data-kind="webhook">{{ _("Ping Observe POSTs JSON with the event, the monitor and the message. With a secret, the X-PingObserve-Signature header holds sha256=HMAC of the body.") }}</p>
+    <p class="hint" data-kind="slack">{{ _("Create an incoming webhook in Slack and paste its URL.") }}</p>
+    <p class="hint" data-kind="teams">{{ _("In Teams, add the workflow \"Post to a channel when a webhook request is received\" and paste its URL.") }}</p>
+  </fieldset>
+  <fieldset>
+    <legend>{{ _("Receives") }}</legend>
+    <label class="check"><input type="checkbox" name="all_monitors" {{ 'checked' if ch.all_monitors }}> {{ _("Every monitor's notifications") }}</label>
+    <label>{{ _("… or of monitors with one of these tags") }} <input name="tags" value="{{ ch.tags|join(', ') }}" placeholder="core, upstream"></label>
+    <p class="hint">{{ _("Single monitors can also be picked on the monitor's own form.") }}</p>
+    <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if ch.enabled }}> {{ _("Enabled") }}</label>
+  </fieldset>
+  <div class="form-actions"><button class="btn primary">{{ _("Create channel") if is_new else _("Save changes") }}</button></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  const kind = document.getElementById('kind');
+  function sync() {
+    document.querySelectorAll('[data-kind]').forEach(el => {
+      const show = el.dataset.kind.split(' ').includes(kind.value);
+      el.style.display = show ? '' : 'none';
+      el.querySelectorAll('input').forEach(i => { i.disabled = !show; });
+    });
+  }
+  kind.addEventListener('change', sync);
+  sync();
+</script>
+{% endblock %}

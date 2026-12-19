@@ -22,6 +22,8 @@
     </div>
     <label data-probe="http">URL <input name="url" value="{{ m.url or '' }}" class="mono" placeholder="https://example.com/health"></label>
     <label>{{ _("Name") }} <input name="name" value="{{ m.name }}" placeholder="{{ _('Defaults to the target') }}"></label>
+    <label>{{ _("Tags") }} <input name="tags" value="{{ (m.tags or [])|join(', ') }}" placeholder="core, upstream, customer:acme, pop:rvk"></label>
+    <p class="hint">{{ _("Tags group monitors: filter the list by them, and send a tag's notifications to a channel or silence them during maintenance.") }}</p>
   </fieldset>
 
   <fieldset data-probe="http">
@@ -76,7 +78,20 @@
       <label>{{ _("For rounds in a row") }} <input type="number" name="consecutive" min="1" max="100" value="{{ m.consecutive }}"></label>
     </div>
     <label>{{ _("Email to (comma separated)") }} <input name="notify_emails" value="{{ m.notify_emails }}" placeholder="noc@example.com, me@example.com"></label>
-    <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if m.alerts_enabled }}> {{ _("Email on alert and recovery") }}</label>
+    <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if m.alerts_enabled }}> {{ _("Notify on alert and recovery") }}</label>
+    {% if channels %}
+    <div>
+      <p class="hint">{{ _("Also send to these channels:") }}</p>
+      <div class="checks">
+      {% for ch in channels %}
+        {% set auto = ch.all_monitors or (ch.tags and (ch.tags | select('in', m.tags or []) | list)) %}
+        <label class="check" {% if auto %}title="{{ _('Gets this monitor anyway (all monitors, or a matching tag)') }}"{% endif %}>
+          <input type="checkbox" name="channel_ids" value="{{ ch.id }}" {{ 'checked' if ch.id in picked or auto }} {{ 'disabled' if auto }}> {{ ch.name }}
+        </label>
+      {% endfor %}
+      </div>
+    </div>
+    {% endif %}
   </fieldset>
 
   <fieldset>

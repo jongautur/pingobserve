@@ -12,9 +12,35 @@
       {% if m.mode == 'scheduled' %} · {{ _("window") }} {{ m.starts_at|dt }} → {{ m.ends_at|dt }}{% endif %}
       {% if m.state_since and p in ['ok','alert'] %} · {{ _("{state} since {ago}", state=phase_labels[p], ago=m.state_since|ago) }}{% endif %}
     </div>
+    {% if m.tags %}<div class="status-line">{% for t in m.tags %}<a class="tag" href="/?tag={{ t|urlencode }}">{{ t }}</a>{% endfor %}</div>{% endif %}
+    <div class="status-line">
+      {% if window %}<span class="pill warn">🛠 {{ _("Maintenance: {reason}", reason=window.reason) }}</span>{% endif %}
+      {% if p == 'alert' %}
+        {% if m.acked_at %}
+          <span class="pill">✓ {{ _("Acknowledged by {user} {ago}", user=acked_by or '?', ago=m.acked_at|ago) }}</span>
+        {% else %}
+          <form method="post" action="/monitors/{{ m.id }}/ack"><button class="btn small">✓ {{ _("Acknowledge") }}</button></form>
+        {% endif %}
+      {% endif %}
+      {% if muted %}
+        <span class="pill warn">🔕 {{ _("Muted until {time}", time=m.muted_until|dt) }}</span>
+        <form method="post" action="/monitors/{{ m.id }}/mute"><input type="hidden" name="for" value=""><button class="btn small">{{ _("Unmute") }}</button></form>
+      {% else %}
+        <form method="post" action="/monitors/{{ m.id }}/mute" class="inline-form">
+          <select name="for" aria-label="{{ _('Mute for') }}">
+            <option value="60">{{ _("1 hour") }}</option>
+            <option value="240">{{ _("4 hours") }}</option>
+            <option value="morning">{{ _("until 08:00") }}</option>
+            <option value="10080">{{ _("1 week") }}</option>
+          </select>
+          <button class="btn small">🔕 {{ _("Mute") }}</button>
+        </form>
+      {% endif %}
+    </div>
   </div>
   <div class="actions">
     <a class="btn" href="/monitors/{{ m.id }}/edit">{{ _("Edit") }}</a>
+    <a class="btn" href="/maintenance/new?monitor={{ m.id }}">{{ _("Plan maintenance") }}</a>
     <form method="post" action="/monitors/{{ m.id }}/toggle"><button class="btn">{{ _("Pause") if m.enabled else _("Resume") }}</button></form>
     <form method="post" action="/monitors/{{ m.id }}/delete" data-confirm="{{ _('Delete this monitor and all its data?') }}"><button class="btn danger">{{ _("Delete") }}</button></form>
   </div>
@@ -30,10 +56,11 @@
       <span class="sw sw-med"></span> {{ _("median") }}
       <span class="sw sw-smoke"></span> {{ _("spread (min–max, 10–90%, 25–75%)") }}
       <span class="sw sw-loss"></span> {{ _("loss %") }}
+      <span class="sw sw-maint"></span> {{ _("maintenance") }}
     </div>
   </div>
   <div id="chart" data-monitor="{{ m.id }}" data-range="{{ default_range }}"
-       data-i18n='{{ {"rounds": _("Rounds"), "avg_median": _("Avg median"), "best": _("Best"), "worst": _("Worst"), "avg_loss": _("Avg loss"), "rounds_with_loss": _("Rounds with loss"), "median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>
+       data-i18n='{{ {"rounds": _("Rounds"), "avg_median": _("Avg median"), "best": _("Best"), "worst": _("Worst"), "avg_loss": _("Avg loss"), "rounds_with_loss": _("Rounds with loss"), "uptime": _("Uptime"), "median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>
   <div class="stats" id="stats"></div>
 </div>
 
@@ -65,6 +92,7 @@
       {% if not m.verify_tls %}<li><span>TLS</span><b>{{ _("certificate not verified") }}</b></li>{% endif %}
       {% endif %}
       <li><span>{{ _("Email") }}</span><b>{{ m.notify_emails or '–' }}{% if not m.alerts_enabled %} ({{ _("summary only") }}){% endif %}</b></li>
+      <li><span>{{ _("Channels") }}</span><b>{{ channel_names|join(', ') or '–' }}</b></li>
     </ul>
     {% if m.notes %}<p class="notes">{{ m.notes }}</p>{% endif %}
   </div>

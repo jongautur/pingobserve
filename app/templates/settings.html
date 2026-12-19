@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Settings") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head"><h1>{{ _("Settings") }}</h1></div>
+<div class="page-head">
+  <h1>{{ _("Settings") }}</h1>
+  <div class="actions">
+    <a class="btn" href="/settings/channels">{{ _("Notification channels") }}</a>
+    <a class="btn" href="/settings/probes">{{ _("Probes") }}</a>
+    <a class="btn" href="/settings/tokens">{{ _("API tokens") }}</a>
+  </div>
+</div>
 <p class="muted">{{ _("System settings are read from environment variables (.env). Restart the containers after changing them.") }}</p>
 
 <div class="grid2">

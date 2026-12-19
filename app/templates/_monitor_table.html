@@ -3,22 +3,32 @@
   {% for p in ['alert','ok','unknown','pending','paused','finished'] %}
     {% if counts.get(p) %}<span class="badge b-{{ p }}">{{ counts[p] }} {{ phase_labels[p] }}</span>{% endif %}
   {% endfor %}
-  {% if not monitors %}<span class="muted">{{ _("Nothing here yet.") }}</span>{% endif %}
+  {% if not monitors %}<span class="muted">{{ _("Nothing here yet.") if not (filters.q or filters.state or filters.tag) else _("No monitors match the filter.") }}</span>{% endif %}
 </div>
 
 {% if monitors %}
 <table class="table">
   <thead>
     <tr>
+      <th class="check"><input type="checkbox" id="check-all" title="{{ _('Select all shown') }}"></th>
       <th>{{ _("Status") }}</th><th>{{ _("Name") }}</th><th>{{ _("Target") }}</th><th>{{ _("Type") }}</th>
       <th class="num">{{ _("Median") }}</th><th class="num">{{ _("Loss") }}</th><th>{{ _("Last check") }}</th><th></th>
     </tr>
   </thead>
   <tbody>
   {% for m in monitors %}
-    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ display_target(m) ~ ' ' ~ m.notes)|lower }}" class="row-{{ m.phase }}">
-      <td><span class="badge b-{{ m.phase }}">{{ phase_labels.get(m.phase, m.phase) }}</span></td>
-      <td><a href="/monitors/{{ m.id }}">{{ m.name }}</a></td>
+    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ display_target(m) ~ ' ' ~ m.notes ~ ' ' ~ m.tags|join(' '))|lower }}" class="row-{{ m.phase }}">
+      <td class="check"><input type="checkbox" name="ids" value="{{ m.id }}" aria-label="{{ m.name }}"></td>
+      <td class="nowrap">
+        <span class="badge b-{{ m.phase }}">{{ phase_labels.get(m.phase, m.phase) }}</span>
+        {% if m.phase == 'alert' and m.acked_at %}<span class="icon" title="{{ _('Acknowledged') }}">✓</span>{% endif %}
+        {% if m.muted %}<span class="icon" title="{{ _('Muted until {time}', time=m.muted_until|dt) }}">🔕</span>{% endif %}
+        {% if m.maintenance %}<span class="icon" title="{{ _('Maintenance: {reason}', reason=m.maintenance) }}">🛠</span>{% endif %}
+      </td>
+      <td>
+        <a href="/monitors/{{ m.id }}">{{ m.name }}</a>
+        {% for t in m.tags %}<a class="tag small" href="/?tag={{ t|urlencode }}">{{ t }}</a>{% endfor %}
+      </td>
       <td class="mono target"><span class="probe-tag">{{ m.probe|upper }}</span> {{ display_target(m) }}</td>
       <td>
         {% if m.mode == 'scheduled' %}
@@ -29,17 +39,15 @@
       <td class="num {{ 'bad' if m.last_loss and m.last_loss > 0 }}">{% if m.last_loss is not none %}{{ '%.0f'|format(m.last_loss) }}%{% else %}–{% endif %}</td>
       <td class="muted">{{ m.last_check|ago }}</td>
       <td class="right">
-        <form method="post" action="/monitors/{{ m.id }}/toggle">
-          <button class="btn small">{{ _("Pause") if m.enabled else _("Resume") }}</button>
-        </form>
+        <button class="btn small" formaction="/monitors/{{ m.id }}/toggle" formmethod="post">{{ _("Pause") if m.enabled else _("Resume") }}</button>
       </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
-{% else %}
+{% elif not (filters.q or filters.state or filters.tag) %}
 <div class="card empty">
   <p>{{ _("No monitors yet. Add a permanent one, or order a time-limited watch.") }}</p>
-  <p><a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a> <a class="btn" href="/watch">{{ _("Quick watch") }}</a></p>
+  <p><a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a> <a class="btn" href="/monitors/import">{{ _("Import") }}</a> <a class="btn" href="/watch">{{ _("Quick watch") }}</a></p>
 </div>
 {% endif %}

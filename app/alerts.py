@@ -8,7 +8,7 @@ evaluated here, in the same transaction that stores them. Notifications go to th
 
 from datetime import datetime, timedelta
 
-from . import db, outbox
+from . import channels, db, maintenance, outbox
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients
@@ -80,6 +80,7 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
       it arrived late, e.g. from a probe's buffer after an outage.
     """
     stored = 0
+    windows = maintenance.load(c)
     # Fixed lock order, so two batches for the same monitors can't deadlock.
     for r in sorted(rounds, key=lambda r: (r["monitor_id"], r["time"])):
         cur = c.execute("SELECT * FROM monitors WHERE id = %s FOR UPDATE", (r["monitor_id"],)).fetchone()
@@ -88,6 +89,9 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
         ts = r["time"]
         s = summarize(ProbeResult(sent=r["sent"], rtts=r["rtts"], error=r.get("error")))
         reasons = evaluate(cur, s)
+        in_maintenance = maintenance.covering(windows, cur, ts) is not None
+        # Nothing is sent during maintenance or while muted; maintenance rounds also don't count for uptime.
+        quiet = in_maintenance or bool(cur["muted_until"] and cur["muted_until"] > ts)
         new = c.execute(
             """INSERT INTO measurements
                (time, monitor_id, probe_id, sent, received, loss, ok,
@@ -102,7 +106,7 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
                 s["sent"],
                 s["received"],
                 s["loss"],
-                not reasons,
+                None if in_maintenance else not reasons,
                 s["min"],
                 s["p10"],
                 s["p25"],
@@ -122,24 +126,29 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
             continue
 
         state, fail_count, since = cur["state"], cur["fail_count"], cur["state_since"]
+        notified, acked_at, acked_by = cur["alert_notified"], cur["acked_at"], cur["acked_by"]
         if reasons:
             fail_count += 1
             if state != "alert" and fail_count >= cur["consecutive"]:
                 state, since = "alert", ts
-                _alert_mail(c, cur, s, "; ".join(reasons), ts)
+                notified = _alert(c, cur, s, "; ".join(reasons), ts, send=not quiet)
+            elif state == "alert" and not notified and not quiet:
+                # Held back by maintenance or mute, and still failing now that it's over.
+                notified = _alert(c, cur, s, "; ".join(reasons), ts, send=True)
         else:
             fail_count = 0
             if state == "alert":
-                _recovery_mail(c, cur, s, ts - (since or ts), ts)
-                state, since = "ok", ts
+                # Only announce a recovery if the alert itself was announced.
+                _recovery(c, cur, s, ts - (since or ts), ts, send=notified and not quiet)
+                state, since, notified, acked_at, acked_by = "ok", ts, False, None, None
             elif state == "unknown":
                 state, since = "ok", ts
 
         c.execute(
-            """UPDATE monitors SET state=%s, fail_count=%s, state_since=%s,
-                      last_check=%s, last_median=%s, last_loss=%s
+            """UPDATE monitors SET state=%s, fail_count=%s, state_since=%s, alert_notified=%s,
+                      acked_at=%s, acked_by=%s, last_check=%s, last_median=%s, last_loss=%s
                WHERE id=%s""",
-            (state, fail_count, since, ts, s["median"], s["loss"], cur["id"]),
+            (state, fail_count, since, notified, acked_at, acked_by, ts, s["median"], s["loss"], cur["id"]),
         )
     return stored
 
@@ -155,6 +164,26 @@ def _recipients(m) -> list[str]:
     return parse_recipients(m["notify_emails"]) if m["alerts_enabled"] else []
 
 
+def notify(c, m: dict, event: str, subject: str, body: str, eid: int, ts: datetime, message: str, emails: list[str]):
+    """Queue a notification for the monitor's own email list and for every channel that wants it."""
+    payload = {
+        "event": event,
+        "time": ts.isoformat(),
+        "message": message,
+        "subject": subject,
+        "monitor": {
+            "id": m["id"],
+            "name": m["name"],
+            "target": display_target(m),
+            "tags": list(m.get("tags") or []),
+            "url": monitor_url(m["id"]),
+        },
+    }
+    outbox.enqueue(c, emails, subject, body, eid, payload=payload)
+    for ch in channels.for_monitor(c, m):
+        outbox.enqueue(c, [], subject, body, eid, channel=ch, payload=payload)
+
+
 def _lines(rows: list[tuple[str, object]]) -> str:
     """Aligned 'Label:  value' lines for plain-text emails."""
     labels = [f"{label}:" for label, _v in rows]
@@ -162,8 +191,11 @@ def _lines(rows: list[tuple[str, object]]) -> str:
     return "".join(f"{label.ljust(width)}{value}\n" for label, (_l, value) in zip(labels, rows, strict=False))
 
 
-def _alert_mail(c, m, s, reason, ts):
+def _alert(c, m, s, reason, ts, send: bool) -> bool:
+    """Record an alert, and notify unless ``send`` is false. Returns whether anything was queued."""
     eid = _event(c, m["id"], "alert", reason)
+    if not (send and m["alerts_enabled"]):
+        return False
     subject = _("[Ping Observe] ALERT {name} ({host}): {reason}", name=m["name"], host=display_target(m), reason=reason)
     last = _(
         "{received}/{sent} replies, loss {loss}%, median {median}, min {min}, max {max}",
@@ -186,12 +218,16 @@ def _alert_mail(c, m, s, reason, ts):
         )
         + f"\n{monitor_url(m['id'])}\n"
     )
-    outbox.enqueue(c, _recipients(m), subject, body, eid)
+    notify(c, m, "alert", subject, body, eid, ts, reason, _recipients(m))
+    return True
 
 
-def _recovery_mail(c, m, s, duration, ts):
+def _recovery(c, m, s, duration, ts, send: bool) -> None:
     mins = int(duration.total_seconds() // 60)
-    eid = _event(c, m["id"], "recovery", _("recovered after {mins} min", mins=mins))
+    message = _("recovered after {mins} min", mins=mins)
+    eid = _event(c, m["id"], "recovery", message)
+    if not (send and m["alerts_enabled"]):
+        return
     subject = _(
         "[Ping Observe] RECOVERED {name} ({host}) after {mins} min", name=m["name"], host=display_target(m), mins=mins
     )
@@ -207,7 +243,7 @@ def _recovery_mail(c, m, s, duration, ts):
         )
         + f"\n{monitor_url(m['id'])}\n"
     )
-    outbox.enqueue(c, _recipients(m), subject, body, eid)
+    notify(c, m, "recovery", subject, body, eid, ts, message, _recipients(m))
 
 
 # --------------------------------------------------------------------------- #
@@ -293,6 +329,6 @@ def build_summaries() -> int:
                     + _("Graph")
                     + f": {monitor_url(m['id'])}\n"
                 )
-                outbox.enqueue(c, parse_recipients(m["notify_emails"]), subject, body, eid)
+                notify(c, m, "summary", subject, body, eid, m["ends_at"], verdict, parse_recipients(m["notify_emails"]))
                 n += 1
     return n

@@ -13,14 +13,16 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, db
+from . import __version__, channels, db, maintenance
 from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
+from .importer import router as import_router
 from .mailer import parse_recipients, send_mail
+from .monitor_form import DEFAULT_ATTEMPTS, DEFAULTS, FIELDS, parse_local_dt, parse_monitor_form, parse_tags
 from .probe_api import router as probe_router
-from .probes import PROBES, display_target, parse_status_spec, parse_target, valid_host, validate_url
+from .probes import display_target, parse_target
 from .security import hash_password
 from .web import (
     LoginRequired,
@@ -28,6 +30,7 @@ from .web import (
     admin_user,
     current_user,
     flash,
+    local_time,
     monitor_phase,
     render,
     safe_next,
@@ -67,6 +70,9 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
 app.include_router(probe_router)
+app.include_router(import_router)  # before /monitors/{mid}
+app.include_router(channels.router)
+app.include_router(maintenance.router)
 
 
 @app.exception_handler(LoginRequired)
@@ -107,193 +113,119 @@ def _monitor_rows() -> list[dict]:
 PHASE_ORDER = {"alert": 0, "unknown": 1, "ok": 2, "pending": 3, "paused": 4, "finished": 5}
 
 
+STATE_FILTERS = {"alert", "ok", "unknown", "paused", "pending", "finished", "muted", "maintenance"}
+
+
+def matches(r: dict, q: str, tag: str, state: str) -> bool:
+    if tag and tag not in r["tags"]:
+        return False
+    if state == "muted":
+        if not r["muted"]:
+            return False
+    elif state == "maintenance":
+        if not r["maintenance"]:
+            return False
+    elif state and r["phase"] != state:
+        return False
+    if q:
+        hay = " ".join([r["name"], display_target(r), r["notes"], *r["tags"]]).lower()
+        return all(word in hay for word in q.lower().split())
+    return True
+
+
 @app.get("/")
-def dashboard(request: Request, user: dict = Depends(current_user)):
+def dashboard(request: Request, q: str = "", tag: str = "", state: str = "", user: dict = Depends(current_user)):
     rows = _monitor_rows()
+    now = datetime.now(UTC)
+    with db.conn() as c:
+        windows = maintenance.load(c)
+    all_tags: dict[str, int] = {}
     for r in rows:
         r["phase"] = monitor_phase(r)
+        r["muted"] = bool(r["muted_until"] and r["muted_until"] > now)
+        w = maintenance.covering(windows, r, now)
+        r["maintenance"] = w["reason"] if w else None
+        for t in r["tags"]:
+            all_tags[t] = all_tags.get(t, 0) + 1
+    state = state if state in STATE_FILTERS else ""
+    tag = tag.strip().lower()
+    rows = [r for r in rows if matches(r, q.strip(), tag, state)]
     rows.sort(key=lambda r: (PHASE_ORDER.get(r["phase"], 9), r["name"].lower()))
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["phase"]] = counts.get(r["phase"], 0) + 1
     tpl = "_monitor_table.html" if request.headers.get("HX-Request") else "dashboard.html"
-    return render(request, tpl, user, monitors=rows, counts=counts)
+    filters = {"q": q.strip(), "tag": tag, "state": state}
+    return render(request, tpl, user, monitors=rows, counts=counts, all_tags=sorted(all_tags.items()), filters=filters)
 
 
 # --------------------------------------------------------------------------- #
 # Monitor create / edit
 # --------------------------------------------------------------------------- #
-DEFAULTS = {
-    "name": "",
-    "host": "",
-    "mode": "continuous",
-    "interval_s": 60,
-    "pings": 20,
-    "loss_threshold": 10.0,
-    "latency_threshold": None,
-    "consecutive": 3,
-    "notify_emails": "",
-    "alerts_enabled": True,
-    "notes": "",
-    "enabled": True,
-    "starts_at": None,
-    "ends_at": None,
-    "probe": "ping",
-    "port": None,
-    "url": "",
-    "http_method": "GET",
-    "expected_status": "200-399",
-    "http_keyword": "",
-    "verify_tls": True,
-    "timeout_ms": 5000,
-}
-
-# Sensible attempts-per-round defaults (the form switches between them)
-DEFAULT_ATTEMPTS = {"ping": 20, "tcp": 10, "http": 5}
 templates.env.globals.update(default_attempts=DEFAULT_ATTEMPTS, display_target=display_target)
 
 
-def _opt_float(v):
-    v = (v or "").strip()
-    return float(v) if v else None
+def _channel_choices() -> list[dict]:
+    with db.conn() as c:
+        return c.execute(
+            "SELECT id, name, kind, all_monitors, tags FROM channels WHERE enabled ORDER BY name"
+        ).fetchall()
 
 
-def _parse_local_dt(v):
-    v = (v or "").strip()
-    if not v:
-        return None
-    return datetime.fromisoformat(v).replace(tzinfo=settings.timezone)
+def _picked_channels(mid: int) -> list[int]:
+    with db.conn() as c:
+        return [
+            r["channel_id"] for r in c.execute("SELECT channel_id FROM monitor_channels WHERE monitor_id = %s", (mid,))
+        ]
 
 
-def parse_monitor_form(form) -> tuple[dict, list[str]]:
-    errors: list[str] = []
-    d = dict(DEFAULTS)
-    d["probe"] = form.get("probe") or "ping"
-    d["host"] = (form.get("host") or "").strip()
-    d["url"] = (form.get("url") or "").strip()
-    d["http_method"] = (form.get("http_method") or "GET").upper()
-    d["expected_status"] = (form.get("expected_status") or "200-399").strip()
-    d["http_keyword"] = (form.get("http_keyword") or "").strip()
-    d["verify_tls"] = form.get("verify_tls") == "on"
-    d["mode"] = form.get("mode") or "continuous"
-    d["notify_emails"] = ", ".join(parse_recipients(form.get("notify_emails") or ""))
-    d["notes"] = (form.get("notes") or "").strip()
-    d["enabled"] = form.get("enabled") == "on"
-    d["alerts_enabled"] = form.get("alerts_enabled") == "on"
-    try:
-        d["interval_s"] = int(form.get("interval_s") or 60)
-        d["pings"] = int(form.get("pings") or 20)
-        d["consecutive"] = int(form.get("consecutive") or 3)
-        d["loss_threshold"] = _opt_float(form.get("loss_threshold"))
-        d["latency_threshold"] = _opt_float(form.get("latency_threshold"))
-        d["timeout_ms"] = int(form.get("timeout_ms") or 5000)
-        port = (form.get("port") or "").strip()
-        d["port"] = int(port) if port else None
-    except ValueError:
-        errors.append(_("Numbers must be numbers."))
-    try:
-        d["starts_at"] = _parse_local_dt(form.get("starts_at"))
-        d["ends_at"] = _parse_local_dt(form.get("ends_at"))
-    except ValueError:
-        errors.append(_("Invalid date/time."))
-
-    if d["probe"] not in PROBES:
-        errors.append(_("Unknown probe type."))
-    elif d["probe"] == "http":
-        try:
-            d["host"] = validate_url(d["url"])
-        except ValueError:
-            errors.append(_("URL must start with http:// or https:// and contain a host name."))
-        if d["http_method"] not in ("GET", "HEAD"):
-            errors.append(_("HTTP method must be GET or HEAD."))
-        try:
-            parse_status_spec(d["expected_status"])
-        except ValueError:
-            errors.append(_("Expected status must look like 200-399, 200,204 or 2xx."))
-    elif not valid_host(d["host"]):
-        errors.append(_("Target must be a hostname or IP address."))
-    if d["probe"] == "tcp" and not (d["port"] and 1 <= d["port"] <= 65535):
-        errors.append(_("TCP probes need a port between 1 and 65535."))
-    if d["probe"] != "tcp":
-        d["port"] = None
-    if d["probe"] != "http":
-        d["url"] = None
-    if d["probe"] != "ping" and not 100 <= d["timeout_ms"] <= 30000:
-        errors.append(_("Timeout must be between 100 and 30000 ms."))
-    if d["mode"] not in ("continuous", "scheduled"):
-        errors.append(_("Unknown mode."))
-    if not 10 <= d["interval_s"] <= 3600:
-        errors.append(_("Interval must be between 10 and 3600 seconds."))
-    if not 1 <= d["pings"] <= 100:
-        errors.append(_("Pings per round must be 1–100."))
-    elif d["probe"] == "ping" and d["pings"] + 5 > d["interval_s"]:
-        errors.append(_("Pings are sent 1 per second – interval must be at least pings + 5 seconds."))
-    elif d["probe"] != "ping" and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
-        errors.append(_("Attempts start 1 per second – interval must be at least attempts + timeout + 5 seconds."))
-    if not 1 <= d["consecutive"] <= 100:
-        errors.append(_("Consecutive bad rounds must be 1–100."))
-    if d["loss_threshold"] is not None and not 0 < d["loss_threshold"] <= 100:
-        errors.append(_("Loss threshold must be 1–100 %."))
-    for addr in parse_recipients(d["notify_emails"]):
-        if "@" not in addr:
-            errors.append(_("'{addr}' is not an email address.", addr=addr))
-    if d["mode"] == "scheduled":
-        if not d["starts_at"] or not d["ends_at"]:
-            errors.append(_("Scheduled monitors need a start and end time."))
-        elif d["ends_at"] <= d["starts_at"]:
-            errors.append(_("End time must be after start time."))
-    else:
-        d["starts_at"] = d["ends_at"] = None
-    d["name"] = (form.get("name") or "").strip() or (d["url"] if d["probe"] == "http" else d["host"])
-    return d, errors
+def _save_channels(c, mid: int, form) -> None:
+    ids = {int(v) for v in form.getlist("channel_ids") if v.isdigit()}
+    c.execute("DELETE FROM monitor_channels WHERE monitor_id = %s", (mid,))
+    for cid in sorted(ids):
+        c.execute(
+            "INSERT INTO monitor_channels (monitor_id, channel_id) SELECT %s, id FROM channels WHERE id = %s",
+            (mid, cid),
+        )
 
 
-FIELDS = [
-    "name",
-    "host",
-    "mode",
-    "interval_s",
-    "pings",
-    "loss_threshold",
-    "latency_threshold",
-    "consecutive",
-    "notify_emails",
-    "alerts_enabled",
-    "notes",
-    "enabled",
-    "starts_at",
-    "ends_at",
-    "probe",
-    "port",
-    "url",
-    "http_method",
-    "expected_status",
-    "http_keyword",
-    "verify_tls",
-    "timeout_ms",
-]
+def _form_page(request, user, m, is_new, picked, status_code=200):
+    return render(
+        request,
+        "monitor_form.html",
+        user,
+        m=m,
+        is_new=is_new,
+        channels=_channel_choices(),
+        picked=picked,
+        status_code=status_code,
+    )
 
 
 @app.get("/monitors/new")
 def monitor_new(request: Request, user: dict = Depends(current_user)):
     m = dict(DEFAULTS, notify_emails=user["email"])
-    return render(request, "monitor_form.html", user, m=m, is_new=True)
+    return _form_page(request, user, m, True, [])
 
 
 @app.post("/monitors/new")
 async def monitor_create(request: Request, user: dict = Depends(current_user)):
-    d, errors = parse_monitor_form(await request.form())
+    form = await request.form()
+    d, errors = parse_monitor_form(form)
     if errors:
         for e in errors:
             flash(request, e, "error")
-        return render(request, "monitor_form.html", user, m=d, is_new=True, status_code=400)
+        picked = [int(v) for v in form.getlist("channel_ids") if v.isdigit()]
+        return _form_page(request, user, d, True, picked, status_code=400)
     cols = ", ".join(FIELDS)
     ph = ", ".join(["%s"] * len(FIELDS))
     with db.conn() as c:
-        mid = c.execute(
-            f"INSERT INTO monitors ({cols}, created_by) VALUES ({ph}, %s) RETURNING id",
-            [d[f] for f in FIELDS] + [user["id"]],
-        ).fetchone()["id"]
+        with c.transaction():
+            mid = c.execute(
+                f"INSERT INTO monitors ({cols}, created_by) VALUES ({ph}, %s) RETURNING id",
+                [d[f] for f in FIELDS] + [user["id"]],
+            ).fetchone()["id"]
+            _save_channels(c, mid, form)
     flash(request, _("Monitor '{name}' created – first results within a minute.", name=d["name"]), "success")
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
 
@@ -309,29 +241,51 @@ def _get_monitor(mid: int) -> dict:
 @app.get("/monitors/{mid}")
 def monitor_detail(request: Request, mid: int, user: dict = Depends(current_user)):
     m = _get_monitor(mid)
+    now = datetime.now(UTC)
     with db.conn() as c:
         events = c.execute("SELECT * FROM events WHERE monitor_id = %s ORDER BY time DESC LIMIT 50", (mid,)).fetchall()
         last = c.execute(
             "SELECT * FROM measurements WHERE monitor_id = %s ORDER BY time DESC LIMIT 1", (mid,)
         ).fetchone()
+        notified = [ch["name"] for ch in channels.for_monitor(c, m)]
+        window = maintenance.covering(maintenance.load(c), m, now)
+        acked_by = (
+            c.execute("SELECT username FROM users WHERE id = %s", (m["acked_by"],)).fetchone()
+            if m["acked_by"]
+            else None
+        )
     default_range = "window" if m["mode"] == "scheduled" and m["starts_at"] else "3h"
-    return render(request, "monitor_detail.html", user, m=m, events=events, last=last, default_range=default_range)
+    return render(
+        request,
+        "monitor_detail.html",
+        user,
+        m=m,
+        events=events,
+        last=last,
+        default_range=default_range,
+        channel_names=notified,
+        window=window,
+        muted=bool(m["muted_until"] and m["muted_until"] > now),
+        acked_by=acked_by["username"] if acked_by else None,
+    )
 
 
 @app.get("/monitors/{mid}/edit")
 def monitor_edit(request: Request, mid: int, user: dict = Depends(current_user)):
-    return render(request, "monitor_form.html", user, m=_get_monitor(mid), is_new=False)
+    return _form_page(request, user, _get_monitor(mid), False, _picked_channels(mid))
 
 
 @app.post("/monitors/{mid}/edit")
 async def monitor_update(request: Request, mid: int, user: dict = Depends(current_user)):
     old = _get_monitor(mid)
-    d, errors = parse_monitor_form(await request.form())
+    form = await request.form()
+    d, errors = parse_monitor_form(form)
     if errors:
         for e in errors:
             flash(request, e, "error")
         d["id"] = mid
-        return render(request, "monitor_form.html", user, m=d, is_new=False, status_code=400)
+        picked = [int(v) for v in form.getlist("channel_ids") if v.isdigit()]
+        return _form_page(request, user, d, False, picked, status_code=400)
     sets = ", ".join(f"{f} = %s" for f in FIELDS)
     params = [d[f] for f in FIELDS]
     extra = ""
@@ -341,7 +295,9 @@ async def monitor_update(request: Request, mid: int, user: dict = Depends(curren
     if any(d[k] != old[k] for k in ("probe", "host", "port", "url")):
         extra += ", state = 'unknown', fail_count = 0, state_since = NULL"
     with db.conn() as c:
-        c.execute(f"UPDATE monitors SET {sets}, updated_at = now(){extra} WHERE id = %s", params + [mid])
+        with c.transaction():
+            c.execute(f"UPDATE monitors SET {sets}, updated_at = now(){extra} WHERE id = %s", params + [mid])
+            _save_channels(c, mid, form)
     flash(request, _("Saved. Changes apply on the next round."), "success")
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
 
@@ -358,8 +314,7 @@ def monitor_toggle(request: Request, mid: int, user: dict = Depends(current_user
             flash(request, _("'{name}' resumed.", name=row["name"]), "success")
         else:
             flash(request, _("'{name}' paused.", name=row["name"]), "success")
-    # Go back to the page the button was on (path only, so this can't redirect off-site).
-    return RedirectResponse(safe_next(urlparse(request.headers.get("referer", "")).path), status_code=303)
+    return _back(request)
 
 
 @app.post("/monitors/{mid}/delete")
@@ -372,6 +327,99 @@ def monitor_delete(request: Request, mid: int, user: dict = Depends(current_user
     if row:
         flash(request, _("Deleted '{name}'.", name=row["name"]), "success")
     return RedirectResponse("/", status_code=303)
+
+
+def _back(request: Request, default: str = "/") -> RedirectResponse:
+    """Back to the page the button was on (path and query only, so this can't redirect off-site)."""
+    ref = urlparse(request.headers.get("referer", ""))
+    target = safe_next(ref.path) if ref.path else default
+    return RedirectResponse(target + (f"?{ref.query}" if ref.query and ref.path else ""), status_code=303)
+
+
+def mute_until(choice: str, now: datetime) -> datetime | None:
+    """'60' / '240' minutes, 'morning' (next 08:00 local time), anything else = unmute."""
+    if choice.isdigit() and 0 < int(choice) <= 60 * 24 * 30:
+        return now + timedelta(minutes=int(choice))
+    if choice == "morning":
+        local_now = now.astimezone(settings.timezone)
+        morning = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
+        if morning <= local_now:
+            morning += timedelta(days=1)
+        return morning
+    return None
+
+
+@app.post("/monitors/{mid}/mute")
+async def monitor_mute(request: Request, mid: int, user: dict = Depends(current_user)):
+    until = mute_until((await request.form()).get("for") or "", datetime.now(UTC))
+    with db.conn() as c:
+        row = c.execute("UPDATE monitors SET muted_until = %s WHERE id = %s RETURNING name", (until, mid)).fetchone()
+    if row and until:
+        flash(request, _("'{name}' is muted until {time}.", name=row["name"], time=local_time(until)), "success")
+    elif row:
+        flash(request, _("'{name}' is no longer muted.", name=row["name"]), "success")
+    return _back(request, f"/monitors/{mid}")
+
+
+@app.post("/monitors/{mid}/ack")
+def monitor_ack(request: Request, mid: int, user: dict = Depends(current_user)):
+    with db.conn() as c:
+        row = c.execute(
+            """UPDATE monitors SET acked_at = now(), acked_by = %s
+               WHERE id = %s AND state = 'alert' RETURNING name""",
+            (user["id"], mid),
+        ).fetchone()
+    if row:
+        flash(request, _("Alert on '{name}' acknowledged.", name=row["name"]), "success")
+    return _back(request, f"/monitors/{mid}")
+
+
+BULK_ACTIONS = {"pause", "resume", "delete", "add_tag", "remove_tag", "mute", "unmute"}
+
+
+@app.post("/monitors/bulk")
+async def monitor_bulk(request: Request, user: dict = Depends(current_user)):
+    form = await request.form()
+    ids = sorted({int(v) for v in form.getlist("ids") if v.isdigit()})
+    action = form.get("action") or ""
+    tags = parse_tags(form.get("tag") or "")
+    if not ids or action not in BULK_ACTIONS:
+        flash(request, _("Pick one or more monitors and an action."), "error")
+        return _back(request)
+    if action in ("add_tag", "remove_tag") and not tags:
+        flash(request, _("Type the tag to add or remove."), "error")
+        return _back(request)
+    now = datetime.now(UTC)
+    with db.conn() as c:
+        with c.transaction():
+            if action == "pause":
+                n = c.execute("UPDATE monitors SET enabled = FALSE, updated_at = now() WHERE id = ANY(%s)", (ids,))
+            elif action == "resume":
+                n = c.execute("UPDATE monitors SET enabled = TRUE, updated_at = now() WHERE id = ANY(%s)", (ids,))
+            elif action == "delete":
+                n = c.execute("DELETE FROM monitors WHERE id = ANY(%s)", (ids,))
+                c.execute("DELETE FROM measurements WHERE monitor_id = ANY(%s)", (ids,))
+            elif action == "add_tag":
+                n = c.execute(
+                    """UPDATE monitors
+                       SET tags = (SELECT array_agg(DISTINCT t ORDER BY t) FROM unnest(tags || %s::text[]) t)
+                       WHERE id = ANY(%s)""",
+                    (tags, ids),
+                )
+            elif action == "remove_tag":
+                n = c.execute(
+                    """UPDATE monitors SET tags = coalesce((SELECT array_agg(t ORDER BY t) FROM unnest(tags) t
+                                                             WHERE NOT t = ANY(%s::text[])), '{}')
+                       WHERE id = ANY(%s)""",
+                    (tags, ids),
+                )
+            elif action == "mute":
+                until = mute_until(form.get("for") or "60", now)
+                n = c.execute("UPDATE monitors SET muted_until = %s WHERE id = ANY(%s)", (until, ids))
+            else:
+                n = c.execute("UPDATE monitors SET muted_until = NULL WHERE id = ANY(%s)", (ids,))
+    flash(request, _("Done: {n} monitor(s) changed.", n=n.rowcount), "success")
+    return _back(request)
 
 
 # --------------------------------------------------------------------------- #
@@ -417,7 +465,7 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
         errors.append(_("Pick a valid duration."))
         hours = 8
     try:
-        start = _parse_local_dt(form.get("starts_at")) if form.get("start_mode") == "later" else None
+        start = parse_local_dt(form.get("starts_at")) if form.get("start_mode") == "later" else None
     except ValueError:
         start = None
         errors.append(_("Invalid start time."))
@@ -499,6 +547,7 @@ def series(mid: int, range: str = "3h", probe: int = 1, user: dict = Depends(cur
 
     with db.conn() as c:
         src, bucket, rows, stats = graph_data.query(c, mid, probe, start, end, now, bucket)
+        windows = maintenance.intervals_for(c, m, start, end)
 
     return {
         "start": start.timestamp(),
@@ -507,6 +556,7 @@ def series(mid: int, range: str = "3h", probe: int = 1, user: dict = Depends(cur
         "source": src.table,
         "data": {k: [r[k] for r in rows] for k in graph_data.COLS},
         "stats": stats,
+        "maintenance": windows,
     }
 
 

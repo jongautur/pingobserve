@@ -60,6 +60,20 @@
         { ...axis, scale: 'loss', side: 1, label: 'loss %', grid: { show: false }, size: 50 },
       ],
       legend: { live: true },
+      hooks: {
+        // Shade maintenance periods behind the data.
+        drawClear: [u => {
+          const ctx = u.ctx;
+          ctx.save();
+          ctx.fillStyle = c('--maint') || 'rgba(234, 179, 8, 0.08)';
+          for (const w of j.maintenance || []) {
+            const x0 = u.valToPos(Math.max(w.start, j.start), 'x', true);
+            const x1 = u.valToPos(Math.min(w.end, j.end), 'x', true);
+            if (x1 > x0) ctx.fillRect(x0, u.bbox.top, x1 - x0, u.bbox.height);
+          }
+          ctx.restore();
+        }],
+      },
     };
     if (plot) plot.destroy();
     plot = new uPlot(opts, data, el);
@@ -77,6 +91,7 @@
       ['worst', 'Worst', f(s.worst)],
       ['avg_loss', 'Avg loss', lossTxt],
       ['rounds_with_loss', 'Rounds with loss', s.rounds_with_loss ?? 0],
+      ['uptime', 'Uptime', s.uptime == null ? '–' : Number(s.uptime).toFixed(3) + ' %'],
     ];
     statsEl.replaceChildren(...rows.map(([key, fallback, value]) => {
       const div = document.createElement('div');
