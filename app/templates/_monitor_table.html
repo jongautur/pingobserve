@@ -7,10 +7,10 @@
 </div>
 
 {% if monitors %}
-<table class="table">
+<div class="table-wrap"><table class="table">
   <thead>
     <tr>
-      <th class="check"><input type="checkbox" id="check-all" title="{{ _('Select all shown') }}"></th>
+      <th class="check"><input type="checkbox" id="check-all" data-check-all title="{{ _('Select all shown') }}"></th>
       <th>{{ _("Status") }}</th><th>{{ _("Name") }}</th><th>{{ _("Target") }}</th><th>{{ _("Type") }}</th>
       <th class="num">{{ _("Median") }}</th><th class="num">{{ _("Loss") }}</th><th>{{ _("Last check") }}</th><th></th>
     </tr>
@@ -44,7 +44,7 @@
     </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% elif not (filters.q or filters.state or filters.tag) %}
 <div class="card empty">
   <p>{{ _("No monitors yet. Add a permanent one, or order a time-limited watch.") }}</p>

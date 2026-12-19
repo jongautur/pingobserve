@@ -20,7 +20,7 @@
       <label class="radio"><input type="radio" name="start_mode" value="now" {{ 'checked' if form.start_mode != 'later' }}> {{ _("Start now") }}</label>
       <label class="radio"><input type="radio" name="start_mode" value="later" {{ 'checked' if form.start_mode == 'later' }}> {{ _("Start at…") }}</label>
     </div>
-    <label id="start-at">{{ _("Start time ({tz})", tz=settings.timezone.key) }} <input type="datetime-local" name="starts_at" value="{{ form.starts_at or '' }}"></label>
+    <label id="start-at" data-show-when="start_mode=later" data-show-keep>{{ _("Start time ({tz})", tz=settings.timezone.key) }} <input type="datetime-local" name="starts_at" value="{{ form.starts_at or '' }}"></label>
 
     <label>{{ _("Email report to") }} <input name="notify_emails" value="{{ form.notify_emails or '' }}" placeholder="you@example.com" required></label>
     <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if form.alerts_enabled }}> {{ _("Also email me immediately if it goes bad (≥10% loss, 3 rounds in a row)") }}</label>
@@ -30,12 +30,4 @@
     <button class="btn primary">{{ _("Start watching") }}</button>
   </form>
 </div>
-{% endblock %}
-{% block scripts %}
-<script>
-  const at = document.getElementById('start-at');
-  function sync() { at.style.display = document.querySelector('input[name=start_mode]:checked').value === 'later' ? '' : 'none'; }
-  document.querySelectorAll('input[name=start_mode]').forEach(r => r.addEventListener('change', sync));
-  sync();
-</script>
 {% endblock %}

@@ -1,11 +1,13 @@
 <!DOCTYPE html>
-<html lang="{{ current_language() }}">
+<html lang="{{ current_language() }}" data-theme="{{ d.page.theme if d.page.theme is defined and d.page.theme in themes else 'auto' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ d.page.title }}</title>
   <meta http-equiv="refresh" content="60">
-  <link rel="stylesheet" href="/static/app.css">
+  {%- for css in ("tokens", "base", "layout", "components", "pages") %}
+  <link rel="stylesheet" href="/static/css/{{ css }}.css?v={{ asset_version }}">
+  {%- endfor %}
 </head>
 <body class="status-body">
 {% set labels = {'up': _('Operational'), 'degraded': _('Degraded'), 'down': _('Down'), 'maintenance': _('Maintenance'), 'unknown': _('No data')} %}

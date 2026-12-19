@@ -1,0 +1,93 @@
+{#- SPDX-License-Identifier: AGPL-3.0-or-later
+    UI components. Import with {% import "_ui.html" as ui with context %}.
+    Styles live in static/css/components.css under the same names. -#}
+
+{#- Page title with an optional subtitle; the call block holds the action buttons. -#}
+{% macro page_header(title, subtitle=None) -%}
+<div class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    {%- if subtitle %}<p class="muted">{{ subtitle }}</p>{% endif %}
+  </div>
+  {%- if caller %}<div class="actions">{{ caller() }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{#- A panel; the call block is its body. -#}
+{% macro card(title=None, id=None, class="") -%}
+<section class="card {{ class }}"{% if id %} id="{{ id }}"{% endif %}>
+  {%- if title %}<h2>{{ title }}</h2>{% endif %}
+  {{ caller() if caller else '' }}
+</section>
+{%- endmacro %}
+
+{#- Nothing to show yet, with an optional next step. -#}
+{% macro empty(message, href=None, label=None) -%}
+<div class="card empty">
+  <p>{{ message }}</p>
+  {%- if href %}<a class="btn primary" href="{{ href }}">{{ label }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{#- Coloured status label: kind is ok, alert, unknown, paused, pending, finished, ev-alert … -#}
+{% macro badge(kind, label) -%}
+<span class="badge b-{{ kind }}">{{ label }}</span>
+{%- endmacro %}
+
+{#- A value shown exactly once (tokens, secret links). rows > 1 shows a text
+    box for multi-line values. The call block, if any, adds usage notes below. -#}
+{% macro secret(message, value, id="secret", title=None, rows=1) -%}
+<div class="flash secret" role="status">
+  {%- if title %}<h2>{{ title }}</h2>{% endif %}
+  <p>{{ message }}</p>
+  <div class="copy-row">
+    {%- if rows > 1 %}
+    <textarea id="{{ id }}" class="mono copy" rows="{{ rows }}" readonly data-select>{{ value }}</textarea>
+    {%- else %}
+    <input id="{{ id }}" class="mono copy" readonly value="{{ value }}" data-select>
+    {%- endif %}
+    <button type="button" class="btn" data-copy="#{{ id }}" data-copied="{{ _('Copied') }}">{{ _("Copy") }}</button>
+  </div>
+  {{ caller() if caller else '' }}
+</div>
+{%- endmacro %}
+
+{#- A single POST button, optionally asking first. -#}
+{% macro post_button(action, label, confirm=None, class="small") -%}
+<form method="post" action="{{ action }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}><button class="btn {{ class }}">{{ label }}</button></form>
+{%- endmacro %}
+
+{#- Tab bar. tabs is a list of (key, label, href) or (key, label, href, count).
+    With target set, tabs load into that element via htmx and update the URL. -#}
+{% macro tabs(items, active, target=None) -%}
+<nav class="tabs" role="tablist">
+  {%- for t in items %}
+  <a href="{{ t[2] }}" role="tab" class="{{ 'active' if t[0] == active }}" aria-selected="{{ 'true' if t[0] == active else 'false' }}"
+     {%- if target %} hx-get="{{ t[2] }}" hx-target="{{ target }}" hx-select="{{ target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}>
+    {{- t[1] }}{% if t|length > 3 and t[3] %}<span class="count">{{ t[3] }}</span>{% endif %}</a>
+  {%- endfor %}
+</nav>
+{%- endmacro %}
+
+{#- Labelled form input. type select takes options as a list of (value, label). -#}
+{% macro field(name, label, value="", type="text", hint=None, options=None, class="", attrs="") -%}
+<label class="{{ class }}">{{ label }}
+  {%- if type == "select" %}
+  <select name="{{ name }}" id="{{ name }}" {{ attrs }}>
+    {%- for v, l in options %}<option value="{{ v }}"{% if v|string == value|string %} selected{% endif %}>{{ l }}</option>{% endfor %}
+  </select>
+  {%- elif type == "textarea" %}
+  <textarea name="{{ name }}" id="{{ name }}" {{ attrs }}>{{ value if value is not none }}</textarea>
+  {%- else %}
+  <input type="{{ type }}" name="{{ name }}" id="{{ name }}" value="{{ value if value is not none }}" {{ attrs }}>
+  {%- endif %}
+  {%- if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+</label>
+{%- endmacro %}
+
+{#- Sidebar link, active when the path starts with prefix (or equals href when exact). -#}
+{% macro nav_link(href, label, prefix=None, exact=False) -%}
+{%- set path = request.url.path -%}
+{%- set on = (path == href) if exact else path.startswith(prefix or href) -%}
+<a href="{{ href }}" class="{{ 'active' if on }}"{% if on %} aria-current="page"{% endif %}>{{ label }}</a>
+{%- endmacro %}

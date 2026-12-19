@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Rules that belong to one page or feature. Keep this file small: move anything reused into components.css. */
+
+/* monitor detail */
+.rtts { display: flex; flex-wrap: wrap; gap: .3rem; }
+.rtts span { background: var(--panel2); border: 1px solid var(--border); border-radius: 4px; padding: .1rem .4rem; font-size: .8rem; }
+.rtts span.lost { color: var(--bad-text); border-color: var(--bad-border); }
+.notes { white-space: pre-wrap; color: var(--muted); margin-bottom: 0; }
+.detail { color: var(--bad-text); margin-bottom: 0; }
+#probes { margin-left: .5rem; }
+.hops td.bad { color: var(--bad); } .hops td.warn { color: var(--warn); }
+.hopbar { position: relative; width: 30%; min-width: 120px; }
+.hopbar span { position: absolute; top: 40%; height: 20%; background: var(--smoke3); border-radius: 2px; }
+.hopbar i { position: absolute; top: 20%; height: 60%; width: 2px; background: var(--median); }
+
+/* import preview */
+.preview td.err { color: var(--bad); }
+.preview tr.skip td { color: var(--muted); text-decoration: line-through; }
+
+/* status page editor */
+.input-prefix { display: flex; align-items: center; gap: .25rem; }
+.input-prefix input { flex: 1; }
+.entries input, .entries select { width: 100%; }
+
+/* public status page */
+.status-wrap { max-width: 860px; }
+.status-head { text-align: center; margin: 1rem 0 1.5rem; }
+.status-logo { max-height: 56px; margin-bottom: .5rem; }
+.status-banner { padding: 1rem 1.25rem; border-radius: var(--radius); font-weight: 600; font-size: 1.1rem; margin-bottom: 1rem; border: 1px solid; }
+.status-banner.st-up { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+.status-banner.st-degraded, .status-banner.st-unknown { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.status-banner.st-down { background: var(--bad-bg); border-color: var(--bad-border); color: var(--bad); }
+.status-banner.st-maintenance { background: var(--info-bg); border-color: var(--info-border); color: var(--info); }
+.status-row { padding: .75rem 0; border-top: 1px solid var(--border); }
+.status-row:first-of-type { border-top: 0; }
+.status-line-top { display: flex; align-items: center; gap: .6rem; }
+.status-name { flex: 1; }
+.status-label { font-size: .85rem; font-weight: 600; }
+.dot { width: .7rem; height: .7rem; border-radius: 50%; display: inline-block; }
+.st-up { color: var(--ok); } .dot.st-up { background: var(--ok); }
+.st-degraded, .st-unknown { color: var(--warn); } .dot.st-degraded { background: var(--warn); } .dot.st-unknown { background: var(--muted); }
+.st-down { color: var(--bad); } .dot.st-down { background: var(--bad); }
+.st-maintenance { color: var(--info); } .dot.st-maintenance { background: var(--info); }
+.bars { display: flex; gap: 2px; margin: .5rem 0 .35rem; height: 28px; }
+.bar { flex: 1; border-radius: 2px; min-width: 2px; }
+.bar.good { background: var(--ok); } .bar.fair { background: var(--warn); } .bar.poor { background: var(--bad); } .bar.nodata { background: var(--panel2); }
+.status-uptime { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .82rem; }
+.incident { border-left: 3px solid var(--border); padding-left: .75rem; margin: .75rem 0; }
+.incident.sev-major { border-left-color: var(--bad); }
+.incident.sev-minor { border-left-color: var(--warn); }
+.incident.sev-info { border-left-color: var(--info); }
+.incident.resolved { opacity: .8; }
+.badge.sev-major { color: var(--bad); border-color: var(--bad-border); }
+.badge.sev-minor { color: var(--warn); border-color: var(--warn-border); }
+.badge.sev-info { color: var(--info); border-color: var(--info-border); }
+.planned { margin-bottom: .75rem; }

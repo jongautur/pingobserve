@@ -20,19 +20,19 @@
         <option value="push" {{ 'selected' if m.probe == 'push' }}>{{ _("Push (heartbeat)") }}</option>
       </select>
     </label>
-    <div class="row2" data-probe="ping tcp tls mtr">
+    <div class="row2" data-show-when="probe=ping,tcp,tls,mtr">
       <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host if m.probe in ('ping', 'tcp', 'tls', 'mtr') }}" class="mono" placeholder="1.1.1.1 / router.example.net"></label>
-      <label data-probe="tcp tls">{{ _("Port") }} <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" placeholder="443"></label>
+      <label data-show-when="probe=tcp,tls">{{ _("Port") }} <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" placeholder="443"></label>
     </div>
-    <p class="hint" data-probe="push">{{ _("A push monitor isn't measured: another system (a backup job, a cron task, a device) calls its URL when it has run. You get the URL once the monitor is saved. If no call comes within the interval, that counts as a failed round.") }}</p>
-    <p class="hint" data-probe="mtr">{{ _("Pings the target like an ICMP monitor and traces the path to it each round, with loss and latency per hop (like PingPlotter).") }}</p>
-    <label data-probe="http">URL <input name="url" value="{{ m.url or '' }}" class="mono" placeholder="https://example.com/health"></label>
+    <p class="hint" data-show-when="probe=push">{{ _("A push monitor isn't measured: another system (a backup job, a cron task, a device) calls its URL when it has run. You get the URL once the monitor is saved. If no call comes within the interval, that counts as a failed round.") }}</p>
+    <p class="hint" data-show-when="probe=mtr">{{ _("Pings the target like an ICMP monitor and traces the path to it each round, with loss and latency per hop (like PingPlotter).") }}</p>
+    <label data-show-when="probe=http">URL <input name="url" value="{{ m.url or '' }}" class="mono" placeholder="https://example.com/health"></label>
     <label>{{ _("Name") }} <input name="name" value="{{ m.name }}" placeholder="{{ _('Defaults to the target') }}"></label>
     <label>{{ _("Tags") }} <input name="tags" value="{{ (m.tags or [])|join(', ') }}" placeholder="core, upstream, customer:acme, pop:rvk"></label>
     <p class="hint">{{ _("Tags group monitors: filter the list by them, and send a tag's notifications to a channel or silence them during maintenance.") }}</p>
   </fieldset>
 
-  <fieldset data-probe="http">
+  <fieldset data-show-when="probe=http">
     <legend>HTTP</legend>
     <div class="row3">
       <label>{{ _("Method") }}
@@ -47,7 +47,7 @@
     <p class="hint">{{ _("Each attempt opens a new connection, so the time includes connecting, the TLS handshake and the full response. Redirects are not followed.") }}</p>
   </fieldset>
 
-  <fieldset data-probe="http">
+  <fieldset data-show-when="probe=http">
     <legend>{{ _("JSON check (optional)") }}</legend>
     <div class="row2">
       <label>{{ _("Field") }} <input name="http_json_path" value="{{ m.http_json_path or '' }}" class="mono" placeholder="status / checks.db.ok / items.0.state"></label>
@@ -56,7 +56,7 @@
     <p class="hint">{{ _("The response must be JSON with this field; leave the value empty to only require that the field exists.") }}</p>
   </fieldset>
 
-  <fieldset data-probe="dns">
+  <fieldset data-show-when="probe=dns">
     <legend>DNS</legend>
     <div class="row3">
       <label>{{ _("Name to look up") }} <input name="dns_name" value="{{ m.dns_name or '' }}" class="mono" placeholder="example.com"></label>
@@ -68,7 +68,7 @@
     <label>{{ _("An answer must contain") }} <input name="expect_value" value="{{ m.expect_value or '' }}" class="mono" placeholder="{{ _('optional, e.g. 192.0.2.10') }}"></label>
   </fieldset>
 
-  <fieldset data-probe="tls">
+  <fieldset data-show-when="probe=tls">
     <legend>{{ _("Certificate") }}</legend>
     <label>{{ _("Alert when it expires within (days)") }} <input type="number" name="tls_warn_days" min="0" max="365" value="{{ m.tls_warn_days or 14 }}"></label>
     <p class="hint">{{ _("Each attempt is a TLS handshake; it fails if the certificate doesn't verify for the host name or expires within this many days.") }}</p>
@@ -93,7 +93,7 @@
       <label class="radio"><input type="radio" name="mode" value="continuous" {{ 'checked' if m.mode == 'continuous' }}> {{ _("Continuous (full-time)") }}</label>
       <label class="radio"><input type="radio" name="mode" value="scheduled" {{ 'checked' if m.mode == 'scheduled' }}> {{ _("Time window") }}</label>
     </div>
-    <div id="window" class="row2">
+    <div id="window" class="row2" data-show-when="mode=scheduled" data-show-keep>
       <label>{{ _("Start") }} <input type="datetime-local" name="starts_at" value="{{ m.starts_at|local_input }}"></label>
       <label>{{ _("End") }} <input type="datetime-local" name="ends_at" value="{{ m.ends_at|local_input }}"></label>
     </div>
@@ -110,9 +110,9 @@
           {% endfor %}
         </select>
       </label>
-      <label data-probe="ping tcp http dns tls mtr">{{ _("Attempts per round") }} <input type="number" name="pings" id="pings" min="1" max="100" value="{{ m.pings }}"></label>
+      <label data-show-when="probe=ping,tcp,http,dns,tls,mtr">{{ _("Attempts per round") }} <input type="number" name="pings" id="pings" data-defaults-from="probe" data-defaults='{{ default_attempts|tojson }}' min="1" max="100" value="{{ m.pings }}"></label>
     </div>
-    <label data-probe="tcp http dns tls">{{ _("Timeout (ms)") }} <input type="number" name="timeout_ms" min="100" max="30000" step="100" value="{{ m.timeout_ms }}"></label>
+    <label data-show-when="probe=tcp,http,dns,tls">{{ _("Timeout (ms)") }} <input type="number" name="timeout_ms" min="100" max="30000" step="100" value="{{ m.timeout_ms }}"></label>
     <p class="hint">{{ _("Each round makes N attempts (one per second) and records median, spread and the share of failed attempts (loss).") }}</p>
   </fieldset>
 
@@ -152,30 +152,3 @@
 </form>
 {% endblock %}
 
-{% block scripts %}
-<script>
-  const probe = document.getElementById('probe');
-  const pings = document.getElementById('pings');
-  const defaults = {{ default_attempts|tojson }};
-  function syncProbe() {
-    document.querySelectorAll('[data-probe]').forEach(el => {
-      const show = el.dataset.probe.split(' ').includes(probe.value);
-      el.style.display = show ? '' : 'none';
-      el.querySelectorAll('input, select').forEach(i => { i.disabled = !show; });
-    });
-  }
-  probe.addEventListener('change', () => {
-    // Swap the attempts default unless the user typed their own number
-    if (Object.values(defaults).map(String).includes(pings.value)) pings.value = defaults[probe.value];
-    syncProbe();
-  });
-  syncProbe();
-  const win = document.getElementById('window');
-  function sync() {
-    const mode = document.querySelector('input[name=mode]:checked').value;
-    win.style.display = mode === 'scheduled' ? '' : 'none';
-  }
-  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', sync));
-  sync();
-</script>
-{% endblock %}

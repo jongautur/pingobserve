@@ -11,8 +11,8 @@
 </div>
 
 <form method="get" action="/" class="filters" id="filters">
-  <input type="search" name="q" id="filter" value="{{ filters.q }}" placeholder="{{ _('Filter by name, target, notes or tag…') }}" autocomplete="off">
-  <select name="state" onchange="this.form.submit()">
+  <input type="search" name="q" id="filter" data-filter="#monitors tbody tr[data-search]" value="{{ filters.q }}" placeholder="{{ _('Filter by name, target, notes or tag…') }}" autocomplete="off">
+  <select name="state" data-autosubmit>
     <option value="">{{ _("Any status") }}</option>
     {% for v, label in [('alert', _('alert')), ('ok', _('ok')), ('unknown', _('unknown')), ('paused', _('paused')), ('pending', _('pending')), ('finished', _('finished')), ('muted', _('muted')), ('maintenance', _('in maintenance'))] %}
       <option value="{{ v }}" {{ 'selected' if filters.state == v }}>{{ label }}</option>
@@ -30,9 +30,9 @@
 </div>
 {% endif %}
 
-<form method="post" action="/monitors/bulk" id="bulk">
+<form method="post" action="/monitors/bulk" id="bulk" data-bulk>
   <div class="bulk-bar" hidden>
-    <span id="bulk-count"></span>
+    <span id="bulk-count" data-count="{{ _('{n} selected') }}"></span>
     <select name="action" id="bulk-action">
       <option value="pause">{{ _("Pause") }}</option>
       <option value="resume">{{ _("Resume") }}</option>
@@ -40,9 +40,9 @@
       <option value="unmute">{{ _("Unmute") }}</option>
       <option value="add_tag">{{ _("Add tag…") }}</option>
       <option value="remove_tag">{{ _("Remove tag…") }}</option>
-      <option value="delete">{{ _("Delete") }}</option>
+      <option value="delete" data-confirm="{{ _('Delete the selected monitors and all their data?') }}">{{ _("Delete") }}</option>
     </select>
-    <input name="tag" id="bulk-tag" placeholder="{{ _('tag') }}" hidden>
+    <input name="tag" id="bulk-tag" placeholder="{{ _('tag') }}" data-show-when="action=add_tag,remove_tag">
     <input type="hidden" name="for" value="60">
     <button class="btn small primary">{{ _("Apply") }}</button>
   </div>
@@ -52,40 +52,3 @@
 </form>
 {% endblock %}
 
-{% block scripts %}
-<script>
-  const filter = document.getElementById('filter');
-  // Instant filtering of what is shown; the server applies the same filter on Enter (and in the URL).
-  function applyFilter() {
-    const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    document.querySelectorAll('#monitors tbody tr[data-search]').forEach(tr => {
-      tr.style.display = words.every(w => tr.dataset.search.includes(w)) ? '' : 'none';
-    });
-  }
-  filter.addEventListener('input', applyFilter);
-  document.body.addEventListener('htmx:afterSwap', () => { applyFilter(); syncBulk(); });
-
-  const bar = document.querySelector('.bulk-bar');
-  const action = document.getElementById('bulk-action');
-  const tagInput = document.getElementById('bulk-tag');
-  function syncBulk() {
-    const n = document.querySelectorAll('#monitors input[name=ids]:checked').length;
-    bar.hidden = n === 0;
-    document.getElementById('bulk-count').textContent = {{ _("{n} selected")|tojson }}.replace('{n}', n);
-    tagInput.hidden = !['add_tag', 'remove_tag'].includes(action.value);
-  }
-  document.addEventListener('change', e => {
-    if (e.target.id === 'check-all') {
-      document.querySelectorAll('#monitors tbody tr:not([style*="none"]) input[name=ids]').forEach(c => { c.checked = e.target.checked; });
-    }
-    syncBulk();
-  });
-  document.getElementById('bulk').addEventListener('submit', e => {
-    if (action.value === 'delete' && !confirm({{ _("Delete the selected monitors and all their data?")|tojson }})) e.preventDefault();
-  });
-  document.addEventListener('click', e => {
-    const tr = e.target.closest('tr[data-href]');
-    if (tr && !e.target.closest('a,button,form,input,label')) location.href = tr.dataset.href;
-  });
-</script>
-{% endblock %}

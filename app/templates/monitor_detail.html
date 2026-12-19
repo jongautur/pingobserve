@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ m.name }} · Ping Observe{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css">{% endblock %}
 {% block content %}
@@ -74,10 +75,7 @@
 <div class="card">
   <h2>{{ _("Push URL") }}</h2>
   {% if new_push_url %}
-    <div class="flash flash-success">
-      <p>{{ _("Copy it now, it can't be shown again:") }}</p>
-      <input class="mono copy" readonly value="{{ new_push_url }}" onclick="this.select()">
-    </div>
+    {{ ui.secret(_("Copy it now, it can't be shown again:"), new_push_url, id="push-url") }}
   {% endif %}
   <p class="muted">{{ _("Call this URL (GET or POST) each time the job has run, at least every {interval} seconds. Add ?status=down&msg=… to report a failure, and &ping=… for a time in ms to graph.", interval=m.interval_s) }}</p>
   <pre class="mono small">curl -fsS -m 10 --retry 3 "{{ new_push_url or (settings.base_url ~ '/api/push/<token>') }}"</pre>
@@ -161,10 +159,7 @@
 <div class="card" id="share">
   <h2>{{ _("Share") }}</h2>
   {% if new_share_link %}
-    <div class="flash flash-success">
-      <p>{{ _("New link – copy it now, it can't be shown again:") }}</p>
-      <input class="mono copy" readonly value="{{ new_share_link }}" onclick="this.select()">
-    </div>
+    {{ ui.secret(_("New link – copy it now, it can't be shown again:"), new_share_link, id="share-link") }}
   {% endif %}
   <p class="muted">{{ _("A read-only link to this graph that works without logging in, for a customer or a colleague.") }}</p>
   <form method="post" action="/monitors/{{ m.id }}/share" class="inline-form wrap">
@@ -220,6 +215,5 @@
 
 {% block scripts %}
 <script src="/static/vendor/uPlot.iife.min.js"></script>
-<script src="/static/chart.js"></script>
-<script src="/static/confirm.js"></script>
+<script src="/static/chart.js?v={{ asset_version }}"></script>
 {% endblock %}

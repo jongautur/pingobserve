@@ -16,14 +16,14 @@
         </select>
       </label>
     </div>
-    <label data-kind="email">{{ _("Email addresses (comma separated)") }} <input name="recipients" value="{{ ch.config.get('recipients', '') }}" placeholder="noc@example.com"></label>
-    <label data-kind="webhook slack teams">{{ _("Webhook URL") }} <input name="url" class="mono" value="{{ ch.config.get('url', '') }}" placeholder="https://hooks.slack.com/services/…"></label>
-    <label data-kind="webhook">{{ _("Signing secret (optional)") }}
+    <label data-show-when="kind=email">{{ _("Email addresses (comma separated)") }} <input name="recipients" value="{{ ch.config.get('recipients', '') }}" placeholder="noc@example.com"></label>
+    <label data-show-when="kind=webhook,slack,teams">{{ _("Webhook URL") }} <input name="url" class="mono" value="{{ ch.config.get('url', '') }}" placeholder="https://hooks.slack.com/services/…"></label>
+    <label data-show-when="kind=webhook">{{ _("Signing secret (optional)") }}
       <input name="secret" type="password" autocomplete="new-password" placeholder="{{ _('stored – leave empty to keep it') if ch.config.get('secret') else '' }}">
     </label>
-    <p class="hint" data-kind="webhook">{{ _("Ping Observe POSTs JSON with the event, the monitor and the message. With a secret, the X-PingObserve-Signature header holds sha256=HMAC of the body.") }}</p>
-    <p class="hint" data-kind="slack">{{ _("Create an incoming webhook in Slack and paste its URL.") }}</p>
-    <p class="hint" data-kind="teams">{{ _("In Teams, add the workflow \"Post to a channel when a webhook request is received\" and paste its URL.") }}</p>
+    <p class="hint" data-show-when="kind=webhook">{{ _("Ping Observe POSTs JSON with the event, the monitor and the message. With a secret, the X-PingObserve-Signature header holds sha256=HMAC of the body.") }}</p>
+    <p class="hint" data-show-when="kind=slack">{{ _("Create an incoming webhook in Slack and paste its URL.") }}</p>
+    <p class="hint" data-show-when="kind=teams">{{ _("In Teams, add the workflow \"Post to a channel when a webhook request is received\" and paste its URL.") }}</p>
   </fieldset>
   <fieldset>
     <legend>{{ _("Receives") }}</legend>
@@ -34,18 +34,4 @@
   </fieldset>
   <div class="form-actions"><button class="btn primary">{{ _("Create channel") if is_new else _("Save changes") }}</button></div>
 </form>
-{% endblock %}
-{% block scripts %}
-<script>
-  const kind = document.getElementById('kind');
-  function sync() {
-    document.querySelectorAll('[data-kind]').forEach(el => {
-      const show = el.dataset.kind.split(' ').includes(kind.value);
-      el.style.display = show ? '' : 'none';
-      el.querySelectorAll('input').forEach(i => { i.disabled = !show; });
-    });
-  }
-  kind.addEventListener('change', sync);
-  sync();
-</script>
 {% endblock %}

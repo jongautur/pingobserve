@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Cross-site request protection for the cookie-authenticated UI.
+
+Browsers say where a request comes from (Sec-Fetch-Site, and Origin on every
+POST). A state-changing request whose origin is another site is refused, so a
+page elsewhere can't make a logged-in user's browser submit our forms. This is
+the token-free approach modern browsers make possible; requests without either
+header come from scripts or very old browsers and carry no session to abuse
+through a third-party page.
+
+Token-authenticated endpoints (/api/...) don't use the session and are exempt.
+"""
+
+from urllib.parse import urlparse
+
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .config import settings
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+EXEMPT_PREFIXES = ("/api/",)
+
+
+def _allowed(method: str, path: str, headers: dict[str, str]) -> bool:
+    if method in SAFE_METHODS or path.startswith(EXEMPT_PREFIXES):
+        return True
+    site = headers.get("sec-fetch-site")
+    if site is not None:
+        return site in ("same-origin", "none")
+    origin = headers.get("origin")
+    if not origin:
+        return True
+    if origin == "null":
+        return False
+    host = urlparse(origin).netloc
+    return host in (headers.get("host"), urlparse(settings.base_url).netloc)
+
+
+class CrossSiteProtection:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http":
+            headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+            if not _allowed(scope["method"], scope["path"], headers):
+                resp = PlainTextResponse("Cross-site request refused", status_code=403)
+                return await resp(scope, receive, send)
+        await self.app(scope, receive, send)

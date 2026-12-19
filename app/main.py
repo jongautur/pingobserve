@@ -17,6 +17,7 @@ from . import __version__, api, audit, channels, db, maintenance, metrics, probe
 from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
+from .csrf import CrossSiteProtection
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
 from .importer import router as import_router
 from .mailer import parse_recipients, send_mail
@@ -25,6 +26,7 @@ from .probe_api import router as probe_router
 from .probes import DNS_TYPES, display_target, parse_target
 from .security import hash_password, hash_token
 from .web import (
+    THEMES,
     LoginRequired,
     MustChangePassword,
     admin_user,
@@ -67,6 +69,7 @@ app.add_middleware(
     https_only=settings.secure_cookies,
     max_age=60 * 60 * 12,
 )
+app.add_middleware(CrossSiteProtection)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
 app.include_router(probe_router)
@@ -107,6 +110,14 @@ def change_language(code: str, next_url: str | None = Query(None, alias="next"))
     resp = RedirectResponse(safe_next(next_url), status_code=303)
     if code in LANGUAGES:
         resp.set_cookie("lang", code, max_age=60 * 60 * 24 * 365, samesite="lax")
+    return resp
+
+
+@app.get("/theme/{name}")
+def change_theme(name: str, next_url: str | None = Query(None, alias="next")):
+    resp = RedirectResponse(safe_next(next_url), status_code=303)
+    if name in THEMES:
+        resp.set_cookie("theme", name, max_age=60 * 60 * 24 * 365, samesite="lax")
     return resp
 
 

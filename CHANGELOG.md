@@ -3,7 +3,26 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] – 0.4.0
+## [Unreleased] – 0.5.0
+
+### Changed
+- **New layout:** a sidebar with the pages grouped into Monitoring, Operations and Administration, which folds
+  into a menu on narrow screens. Admin pages no longer hide behind Settings.
+- **Light theme**, and a "System" choice that follows the device; pick it at the bottom of the sidebar.
+  Public status pages follow the visitor's device.
+- Show-once secrets (API tokens, probe settings, push URLs, share links) get a Copy button.
+- Wide tables scroll sideways on small screens instead of breaking the layout.
+
+### Security
+- Forms refuse cross-site submissions (checked with the browser's Sec-Fetch-Site and Origin headers),
+  so another site can't make a logged-in user's browser change anything.
+
+### Internal
+- CSS is split into layers (tokens, base, layout, components, pages) with every colour a variable.
+- One `static/app.js` drives page behaviour through `data-` attributes; templates have no inline scripts.
+- Jinja component macros in `templates/_ui.html`. Static files are cache-busted by content hash.
+
+## 0.4.0
 
 ### Breaking
 - **The `worker` service is replaced by `core` and `probe`** (`python -m app core` / `python -m app probe`).

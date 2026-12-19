@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("API tokens") }} · Ping Observe{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -10,11 +11,9 @@
   <a class="btn" href="/settings">{{ _("Back") }}</a>
 </div>
 {% if new_token %}
-<div class="card flash-success">
-  <p>{{ _("New token – copy it now, it can't be shown again:") }}</p>
-  <input class="mono copy" readonly value="{{ new_token }}" onclick="this.select()">
+{% call ui.secret(_("New token – copy it now, it can't be shown again:"), new_token, id="api-token") %}
   <pre class="mono small">curl -H "Authorization: Bearer {{ new_token }}" {{ settings.base_url }}/api/v1/monitors</pre>
-</div>
+{% endcall %}
 {% endif %}
 <table class="table">
   <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Scope") }}</th><th>{{ _("Created") }}</th><th>{{ _("Last used") }}</th><th></th></tr></thead>
@@ -38,4 +37,3 @@
   <button class="btn primary">{{ _("Create token") }}</button>
 </form>
 {% endblock %}
-{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

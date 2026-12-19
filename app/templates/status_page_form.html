@@ -22,19 +22,19 @@
     <label class="check"><input type="checkbox" name="show_latency" {{ 'checked' if page.show_latency }}> {{ _("Show a latency line for the last 24 hours") }}</label>
   </fieldset>
 
-  <fieldset>
+  <fieldset data-repeater>
     <legend>{{ _("Rows") }}</legend>
     <p class="hint">{{ _("Each row is one monitor, or every continuous monitor with a tag shown as one row (down if all are down, degraded if some are). Rows with the same group name are shown together, in this order.") }}</p>
     <table class="table compact entries">
       <thead><tr><th>{{ _("Group") }}</th><th>{{ _("Shows") }}</th><th>{{ _("Monitor or tag") }}</th><th>{{ _("Public name") }}</th><th></th></tr></thead>
-      <tbody id="entries">
+      <tbody id="entries" data-repeater-body>
       {% for e in entries %}{% set kind = 'tag' if e.tag else 'monitor' %}
-        <tr>
+        <tr data-show-scope>
           <td><input name="entry_group" value="{{ e.group_name }}" list="group-names" placeholder="{{ _('e.g. Core network') }}"></td>
           <td><select name="entry_kind"><option value="monitor" {{ 'selected' if kind == 'monitor' }}>{{ _("monitor") }}</option><option value="tag" {{ 'selected' if kind == 'tag' }}>{{ _("tag") }}</option></select></td>
           <td>
-            <select name="entry_monitor" data-for="monitor">{% for m in monitors %}<option value="{{ m.id }}" {{ 'selected' if m.id == e.monitor_id }}>{{ m.name }}</option>{% endfor %}</select>
-            <input name="entry_tag" data-for="tag" value="{{ e.tag or '' }}" list="tag-names" placeholder="core">
+            <select name="entry_monitor" data-show-when="entry_kind=monitor" data-show-keep data-suggest="entry_name">{% for m in monitors %}<option value="{{ m.id }}" {{ 'selected' if m.id == e.monitor_id }}>{{ m.name }}</option>{% endfor %}</select>
+            <input name="entry_tag" data-show-when="entry_kind=tag" data-show-keep value="{{ e.tag or '' }}" list="tag-names" placeholder="core">
           </td>
           <td><input name="entry_name" value="{{ e.public_name }}" required></td>
           <td class="nowrap"><button type="button" class="btn small" data-move="-1" title="{{ _('Up') }}">↑</button><button type="button" class="btn small" data-move="1" title="{{ _('Down') }}">↓</button><button type="button" class="btn small danger" data-remove title="{{ _('Remove') }}">✕</button></td>
@@ -42,13 +42,13 @@
       {% endfor %}
       </tbody>
     </table>
-    <template id="entry-row">
-      <tr>
+    <template id="entry-row" data-repeater-row>
+      <tr data-show-scope>
         <td><input name="entry_group" list="group-names" placeholder="{{ _('e.g. Core network') }}"></td>
         <td><select name="entry_kind"><option value="monitor">{{ _("monitor") }}</option><option value="tag">{{ _("tag") }}</option></select></td>
         <td>
-          <select name="entry_monitor" data-for="monitor">{% for m in monitors %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select>
-          <input name="entry_tag" data-for="tag" list="tag-names" placeholder="core">
+          <select name="entry_monitor" data-show-when="entry_kind=monitor" data-show-keep data-suggest="entry_name">{% for m in monitors %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select>
+          <input name="entry_tag" data-show-when="entry_kind=tag" data-show-keep list="tag-names" placeholder="core">
         </td>
         <td><input name="entry_name" required></td>
         <td class="nowrap"><button type="button" class="btn small" data-move="-1">↑</button><button type="button" class="btn small" data-move="1">↓</button><button type="button" class="btn small danger" data-remove>✕</button></td>
@@ -56,7 +56,7 @@
     </template>
     <datalist id="tag-names">{% for t in tags %}<option value="{{ t }}">{% endfor %}</datalist>
     <datalist id="group-names">{% for g in entries|map(attribute='group_name')|unique %}<option value="{{ g }}">{% endfor %}</datalist>
-    <div><button type="button" class="btn small" id="add-entry">+ {{ _("Add row") }}</button></div>
+    <div><button type="button" class="btn small" id="add-entry" data-add>+ {{ _("Add row") }}</button></div>
   </fieldset>
   <div class="form-actions"><button class="btn primary">{{ _("Create status page") if is_new else _("Save changes") }}</button></div>
 </form>
@@ -72,35 +72,4 @@
 </div>
 {% include "_incidents_admin.html" %}
 {% endif %}
-{% endblock %}
-{% block scripts %}
-<script>
-  const body = document.getElementById('entries');
-  function syncRow(tr) {
-    const kind = tr.querySelector('[name=entry_kind]').value;
-    tr.querySelectorAll('[data-for]').forEach(el => {
-      const show = el.dataset.for === kind;
-      el.style.display = show ? '' : 'none';
-      el.disabled = false;  // every row sends all fields, so the lists stay aligned
-    });
-  }
-  body.querySelectorAll('tr').forEach(syncRow);
-  document.getElementById('add-entry').addEventListener('click', () => {
-    body.append(document.getElementById('entry-row').content.cloneNode(true));
-    syncRow(body.lastElementChild);
-  });
-  body.addEventListener('change', e => { if (e.target.name === 'entry_kind') syncRow(e.target.closest('tr')); });
-  body.addEventListener('change', e => {
-    // Suggest the monitor's name as the public name.
-    if (e.target.name !== 'entry_monitor') return;
-    const name = e.target.closest('tr').querySelector('[name=entry_name]');
-    if (!name.value) name.value = e.target.selectedOptions[0].textContent;
-  });
-  body.addEventListener('click', e => {
-    const tr = e.target.closest('tr');
-    if (e.target.matches('[data-remove]')) tr.remove();
-    if (e.target.dataset.move === '-1' && tr.previousElementSibling) tr.previousElementSibling.before(tr);
-    if (e.target.dataset.move === '1' && tr.nextElementSibling) tr.nextElementSibling.after(tr);
-  });
-</script>
 {% endblock %}

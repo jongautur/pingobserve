@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Probes") }} · Ping Observe{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -10,17 +11,15 @@
 </div>
 
 {% if new_secret %}
-<div class="card flash-success">
-  <h2>{{ _("Settings for {name}", name=new_secret.name) }}</h2>
-  <p>{{ _("Copy these now: they can't be shown again.") }}</p>
-  <pre class="mono small">{% if new_secret.token %}PROBE_SERVER_URL={{ new_secret.server }}
+{% set env %}{% if new_secret.token %}PROBE_SERVER_URL={{ new_secret.server }}
 PROBE_TOKEN={{ new_secret.token }}
 {% endif %}{% if new_secret.pull_secret %}PROBE_LISTEN=0.0.0.0:8100
 PROBE_PULL_SECRET={{ new_secret.pull_secret }}
-{% endif %}PROBE_BUFFER_FILE=/data/buffer.jsonl</pre>
+{% endif %}PROBE_BUFFER_FILE=/data/buffer.jsonl{% endset %}
+{% call ui.secret(_("Copy these now: they can't be shown again."), env, id="probe-env", title=_("Settings for {name}", name=new_secret.name), rows=4) %}
   <p class="hint">{{ _("Run the same image as the server with the command “probe”, e.g.:") }}</p>
   <pre class="mono small">docker run -d --name pingobserve-probe --restart unless-stopped --env-file probe.env -v pingobserve-probe:/data ghcr.io/jongautur/pingobserve:latest python -m app probe</pre>
-</div>
+{% endcall %}
 {% endif %}
 
 <table class="table">
@@ -76,4 +75,3 @@ PROBE_PULL_SECRET={{ new_secret.pull_secret }}
   </fieldset>
 </form>
 {% endblock %}
-{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}
