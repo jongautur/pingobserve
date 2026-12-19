@@ -9,9 +9,9 @@ from fastapi.responses import RedirectResponse
 
 from . import db
 from .config import settings
-from .i18n import _
+from .i18n import LANGUAGES, _, set_language
 from .security import hash_password, verify_password
-from .web import current_user, flash, render, safe_next
+from .web import THEMES, current_user, flash, render, safe_next
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -50,7 +50,12 @@ def _login(request: Request, user_id: int) -> None:
     if nxt:
         request.session["next"] = nxt
     with db.conn() as c:
-        c.execute("UPDATE users SET last_login = now() WHERE id = %s", (user_id,))
+        prefs = c.execute(
+            "UPDATE users SET last_login = now() WHERE id = %s RETURNING language, theme", (user_id,)
+        ).fetchone()
+    for key, value in (("lang", prefs["language"]), ("theme", prefs["theme"])):
+        if value:
+            request.session[key] = value  # the account's choice, in every browser
 
 
 @router.get("/login")
@@ -151,8 +156,51 @@ async def oidc_callback(request: Request):
 # --------------------------------------------------------------------------- #
 # Own account
 # --------------------------------------------------------------------------- #
+@router.get("/account")
+def account_page(request: Request, user: dict = Depends(current_user)):
+    return render(request, "account.html", user, themes=THEMES)
+
+
+@router.post("/account")
+def account_submit(
+    request: Request,
+    language: str = Form(""),
+    theme: str = Form(""),
+    email: str = Form(""),
+    user: dict = Depends(current_user),
+):
+    """Preferences saved on the account, and the email of a local user (SSO users get theirs from the provider)."""
+    language = language if language in LANGUAGES else None
+    theme = theme if theme in THEMES else None
+    email = email.strip()
+    if user["auth_source"] != "local" or not email:
+        email = user["email"]
+    elif "@" not in email:
+        flash(request, _("'{addr}' is not an email address.", addr=email), "error")
+        return RedirectResponse("/account", status_code=303)
+    with db.conn() as c:
+        c.execute(
+            "UPDATE users SET language = %s, theme = %s, email = %s WHERE id = %s",
+            (language, theme, email, user["id"]),
+        )
+    resp = RedirectResponse("/account", status_code=303)
+    for key, value in (("lang", language), ("theme", theme)):
+        if value:
+            request.session[key] = value
+            resp.set_cookie(key, value, max_age=60 * 60 * 24 * 365, samesite="lax")
+        else:
+            request.session.pop(key, None)
+            resp.delete_cookie(key)
+    if language:
+        set_language(language)  # so the confirmation is in the new language
+    flash(request, _("Saved."), "success")
+    return resp
+
+
 @router.get("/account/password")
 def password_page(request: Request, user: dict = Depends(current_user)):
+    if not user["must_change_password"]:
+        return RedirectResponse("/account", status_code=303)
     return render(request, "password.html", user)
 
 
@@ -180,7 +228,9 @@ def password_submit(
     if errors:
         for e in errors:
             flash(request, e, "error")
-        return render(request, "password.html", user, status_code=400)
+        if user["must_change_password"]:
+            return render(request, "password.html", user, status_code=400)
+        return RedirectResponse("/account", status_code=303)
     with db.conn() as c:
         c.execute(
             """UPDATE users SET password_hash = %s, must_change_password = FALSE,
@@ -189,4 +239,4 @@ def password_submit(
             (hash_password(new), email.strip(), email.strip(), user["id"]),
         )
     flash(request, _("Password changed."), "success")
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/" if user["must_change_password"] else "/account", status_code=303)

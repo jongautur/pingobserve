@@ -71,7 +71,8 @@ app = FastAPI(title="Ping Observe", version=__version__, lifespan=lifespan, docs
 
 @app.middleware("http")
 async def language_middleware(request: Request, call_next):
-    set_language(pick_language(request.cookies.get("lang"), request.headers.get("accept-language")))
+    saved = request.scope.get("session", {}).get("lang")  # copied from the account at login
+    set_language(pick_language(request.cookies.get("lang"), request.headers.get("accept-language"), saved))
     return await call_next(request)
 
 
@@ -120,18 +121,21 @@ def healthz():
 
 
 @app.get("/lang/{code}")
-def change_language(code: str, next_url: str | None = Query(None, alias="next")):
+def change_language(request: Request, code: str, next_url: str | None = Query(None, alias="next")):
+    """For this browser only; the account page saves a choice on the account."""
     resp = RedirectResponse(safe_next(next_url), status_code=303)
     if code in LANGUAGES:
         resp.set_cookie("lang", code, max_age=60 * 60 * 24 * 365, samesite="lax")
+        request.session.pop("lang", None)
     return resp
 
 
 @app.get("/theme/{name}")
-def change_theme(name: str, next_url: str | None = Query(None, alias="next")):
+def change_theme(request: Request, name: str, next_url: str | None = Query(None, alias="next")):
     resp = RedirectResponse(safe_next(next_url), status_code=303)
     if name in THEMES:
         resp.set_cookie("theme", name, max_age=60 * 60 * 24 * 365, samesite="lax")
+        request.session.pop("theme", None)
     return resp
 
 

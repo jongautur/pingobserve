@@ -54,8 +54,11 @@ def N_(message: str) -> str:  # noqa: N802
     return message
 
 
-def pick_language(cookie: str | None, accept_language: str | None) -> str:
-    """Cookie wins, then the browser's Accept-Language header, then DEFAULT_LANGUAGE."""
+def pick_language(cookie: str | None, accept_language: str | None, saved: str | None = None) -> str:
+    """The language saved on the account wins, then the cookie, then the browser's
+    Accept-Language header, then DEFAULT_LANGUAGE."""
+    if saved in LANGUAGES:
+        return saved
     if cookie in LANGUAGES:
         return cookie
     for part in (accept_language or "").split(","):

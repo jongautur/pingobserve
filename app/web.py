@@ -131,8 +131,11 @@ THEMES = {"dark": N_("Dark"), "light": N_("Light"), "auto": N_("System")}
 
 
 def current_theme(request: Request) -> str:
-    theme = request.cookies.get("theme")
-    return theme if theme in THEMES else "dark"
+    """The theme saved on the account (copied to the session at login), else this browser's cookie."""
+    for theme in (request.scope.get("session", {}).get("theme"), request.cookies.get("theme")):
+        if theme in THEMES:
+            return theme
+    return "dark"
 
 
 templates.env.globals.update(

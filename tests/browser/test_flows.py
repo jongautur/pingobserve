@@ -180,8 +180,12 @@ def test_status_page_editor_rows(page):
 
 def test_theme_and_small_screen_menu(page):
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-    page.locator(".side-foot").get_by_role("link", name="Light").click()
+    page.locator(".side-foot").get_by_role("link", name="admin").click()  # the account page
+    expect(page).to_have_url(re.compile("/account$"))
+    page.get_by_label("Light").check()
+    page.get_by_role("button", name="Save").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    expect(page.get_by_text("Saved.")).to_be_visible()
 
     page.set_viewport_size({"width": 400, "height": 800})
     nav = page.locator("nav.nav")
