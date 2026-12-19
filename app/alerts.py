@@ -37,8 +37,11 @@ def local(dt: datetime) -> str:
 def evaluate(m: dict, s: dict) -> list[str]:
     """Return a list of reasons this round is 'bad' (empty = good)."""
     reasons = []
+    if m["probe"] == "push":
+        # A heartbeat is one attempt: either it came (and said up) or not.
+        return [] if s["received"] else [s.get("error") or _("reported down")]
     if s["received"] == 0:
-        if m["probe"] == "ping":
+        if m["probe"] in ("ping", "mtr"):
             reason = _("no replies (100% packet loss)")
         else:
             reason = _("all {n} attempts failed", n=s["sent"])
@@ -49,7 +52,7 @@ def evaluate(m: dict, s: dict) -> list[str]:
         if m["loss_threshold"] is not None and s["loss"] >= m["loss_threshold"]:
             template = (
                 "packet loss {loss}% (threshold {threshold}%)"
-                if m["probe"] == "ping"
+                if m["probe"] in ("ping", "mtr")
                 else "{loss}% of attempts failed (threshold {threshold}%)"
             )
             reason = _(template, loss=f"{s['loss']:.0f}", threshold=f"{m['loss_threshold']:.0f}")
@@ -76,8 +79,10 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
 
     - A round already stored (same monitor, probe and time) is ignored: probes re-send a batch
       when they didn't get an answer.
-    - A round older than the monitor's latest is stored but doesn't move the state machine:
-      it arrived late, e.g. from a probe's buffer after an outage.
+    - A round older than the latest from the same probe is stored but doesn't move the state
+      machine: it arrived late, e.g. from a probe's buffer after an outage.
+    - With several probes, each keeps its own count of bad rounds in a row, and the monitor alerts
+      when ``min_bad_probes`` of them are bad at once.
     """
     stored = 0
     windows = maintenance.load(c)
@@ -122,33 +127,69 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
         if new is None:
             continue
         stored += 1
-        if cur["last_check"] is not None and ts <= cur["last_check"]:
-            continue
+        for h in r.get("hops") or []:
+            c.execute(
+                """INSERT INTO hops (time, monitor_id, probe_id, hop, host, sent, loss, best, avg, worst)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (ts, cur["id"], probe_id, h["hop"], h["host"], h["sent"], h["loss"], h["best"], h["avg"], h["worst"]),
+            )
 
-        state, fail_count, since = cur["state"], cur["fail_count"], cur["state_since"]
+        # Per-probe state first: a round older than this probe's latest is late and only stored.
+        ps = c.execute(
+            "SELECT * FROM monitor_probe_state WHERE monitor_id = %s AND probe_id = %s",
+            (cur["id"], probe_id),
+        ).fetchone()
+        if ps and ps["last_check"] and ts <= ps["last_check"]:
+            continue
+        probe_fails = (ps["fail_count"] if ps else 0) + 1 if reasons else 0
+        c.execute(
+            """INSERT INTO monitor_probe_state (monitor_id, probe_id, fail_count, last_check, last_error)
+               VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (monitor_id, probe_id) DO UPDATE
+               SET fail_count = EXCLUDED.fail_count, last_check = EXCLUDED.last_check,
+                   last_error = EXCLUDED.last_error""",
+            (cur["id"], probe_id, probe_fails, ts, "; ".join(reasons) or None),
+        )
+        # The monitor is bad when enough of its probes are (min_bad_probes, e.g. "2 of 3 locations"),
+        # counting only probes that reported recently, so a dead probe can't hold an alert open.
+        fresh = ts - max(timedelta(seconds=5 * cur["interval_s"]), timedelta(minutes=5))
+        bad = c.execute(
+            """SELECT s.probe_id, p.name FROM monitor_probe_state s JOIN probes p ON p.id = s.probe_id
+               WHERE s.monitor_id = %s AND s.probe_id = ANY(%s) AND s.fail_count >= %s AND s.last_check >= %s
+               ORDER BY p.name""",
+            (cur["id"], list(cur["probe_ids"]), cur["consecutive"], fresh),
+        ).fetchall()
+        need = max(1, min(cur["min_bad_probes"], len(cur["probe_ids"])))
+        is_bad = len(bad) >= need
+        reason = "; ".join(reasons)
+        if is_bad and len(cur["probe_ids"]) > 1:
+            reason = _(
+                "{reason} (seen from {probes})",
+                reason=reason or bad[0]["name"],
+                probes=", ".join(b["name"] for b in bad),
+            )
+
+        state, since = cur["state"], cur["state_since"]
         notified, acked_at, acked_by = cur["alert_notified"], cur["acked_at"], cur["acked_by"]
-        if reasons:
-            fail_count += 1
-            if state != "alert" and fail_count >= cur["consecutive"]:
+        if is_bad:
+            if state != "alert":
                 state, since = "alert", ts
-                notified = _alert(c, cur, s, "; ".join(reasons), ts, send=not quiet)
-            elif state == "alert" and not notified and not quiet:
+                notified = _alert(c, cur, s, reason, ts, send=not quiet)
+            elif not notified and not quiet and reasons:
                 # Held back by maintenance or mute, and still failing now that it's over.
-                notified = _alert(c, cur, s, "; ".join(reasons), ts, send=True)
-        else:
-            fail_count = 0
-            if state == "alert":
-                # Only announce a recovery if the alert itself was announced.
-                _recovery(c, cur, s, ts - (since or ts), ts, send=notified and not quiet)
-                state, since, notified, acked_at, acked_by = "ok", ts, False, None, None
-            elif state == "unknown":
-                state, since = "ok", ts
+                notified = _alert(c, cur, s, reason, ts, send=True)
+        elif state == "alert":
+            # Only announce a recovery if the alert itself was announced.
+            _recovery(c, cur, s, ts - (since or ts), ts, send=notified and not quiet)
+            state, since, notified, acked_at, acked_by = "ok", ts, False, None, None
+        elif state == "unknown" and not reasons:
+            state, since = "ok", ts
 
         c.execute(
             """UPDATE monitors SET state=%s, fail_count=%s, state_since=%s, alert_notified=%s,
-                      acked_at=%s, acked_by=%s, last_check=%s, last_median=%s, last_loss=%s
+                      acked_at=%s, acked_by=%s, last_check=greatest(last_check, %s), last_median=%s, last_loss=%s
                WHERE id=%s""",
-            (state, fail_count, since, notified, acked_at, acked_by, ts, s["median"], s["loss"], cur["id"]),
+            (state, probe_fails, since, notified, acked_at, acked_by, ts, s["median"], s["loss"], cur["id"]),
         )
     return stored
 

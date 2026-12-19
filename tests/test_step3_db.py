@@ -234,7 +234,8 @@ def test_every_page_renders(ui):
     pages = ["/", "/?state=maintenance", "/?state=muted", f"/monitors/{mid}", f"/monitors/{mid}/edit",
              "/monitors/new", "/monitors/import", "/settings", "/settings/channels", "/settings/channels/new",
              f"/settings/channels/{cid}", "/maintenance", "/maintenance/new", f"/maintenance/{wid}",
-             f"/maintenance/new?monitor={mid}"]  # fmt: skip
+             f"/maintenance/new?monitor={mid}", "/settings/probes", "/settings/tokens", "/settings/audit",
+             "/status-pages", "/api/v1/docs", "/users", "/watch"]  # fmt: skip
     for p in pages:
         r = ui.get(p)
         assert r.status_code == 200, p

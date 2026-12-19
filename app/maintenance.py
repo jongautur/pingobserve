@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import db
+from . import audit, db
 from .config import settings
 from .i18n import N_, _
 from .monitor_form import parse_local_dt, parse_tags
@@ -212,6 +212,7 @@ async def maintenance_create(request: Request, user: dict = Depends(current_user
                        %(tags)s, %(monitor_ids)s, %(uid)s)""",
             d | {"uid": user["id"]},
         )
+    audit.log(user, "create", "maintenance", None, d["reason"])
     flash(request, _("Maintenance '{reason}' planned.", reason=d["reason"]), "success")
     return RedirectResponse("/maintenance", status_code=303)
 
@@ -246,6 +247,7 @@ async def maintenance_update(request: Request, wid: int, user: dict = Depends(cu
                WHERE id=%(id)s""",
             d | {"id": wid},
         )
+    audit.log(user, "update", "maintenance", wid, d["reason"])
     flash(request, _("Maintenance '{reason}' saved.", reason=d["reason"]), "success")
     return RedirectResponse("/maintenance", status_code=303)
 
@@ -265,6 +267,7 @@ def maintenance_end(request: Request, wid: int, user: dict = Depends(current_use
             c.execute(
                 "UPDATE maintenance SET repeat_until = %s WHERE id = %s", (now - (w["ends_at"] - w["starts_at"]), wid)
             )
+    audit.log(user, "end", "maintenance", wid, w["reason"])
     flash(request, _("Maintenance '{reason}' ended.", reason=w["reason"]), "success")
     return RedirectResponse("/maintenance", status_code=303)
 
@@ -274,5 +277,6 @@ def maintenance_delete(request: Request, wid: int, user: dict = Depends(current_
     with db.conn() as c:
         row = c.execute("DELETE FROM maintenance WHERE id = %s RETURNING reason", (wid,)).fetchone()
     if row:
+        audit.log(user, "delete", "maintenance", wid, row["reason"])
         flash(request, _("Deleted '{name}'.", name=row["reason"]), "success")
     return RedirectResponse("/maintenance", status_code=303)

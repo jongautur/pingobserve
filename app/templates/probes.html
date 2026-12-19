@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Probes") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Probes") }}</h1>
+    <p class="muted">{{ _("Places measurements are taken from. Run more probes in other networks to see a problem from several sides, and pick on each monitor where it is measured from.") }}</p>
+  </div>
+  <a class="btn" href="/settings">{{ _("Back") }}</a>
+</div>
+
+{% if new_secret %}
+<div class="card flash-success">
+  <h2>{{ _("Settings for {name}", name=new_secret.name) }}</h2>
+  <p>{{ _("Copy these now: they can't be shown again.") }}</p>
+  <pre class="mono small">{% if new_secret.token %}PROBE_SERVER_URL={{ new_secret.server }}
+PROBE_TOKEN={{ new_secret.token }}
+{% endif %}{% if new_secret.pull_secret %}PROBE_LISTEN=0.0.0.0:8100
+PROBE_PULL_SECRET={{ new_secret.pull_secret }}
+{% endif %}PROBE_BUFFER_FILE=/data/buffer.jsonl</pre>
+  <p class="hint">{{ _("Run the same image as the server with the command “probe”, e.g.:") }}</p>
+  <pre class="mono small">docker run -d --name pingobserve-probe --restart unless-stopped --env-file probe.env -v pingobserve-probe:/data ghcr.io/jongautur/pingobserve:latest python -m app probe</pre>
+</div>
+{% endif %}
+
+<table class="table">
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Status") }}</th><th>{{ _("Mode") }}</th><th>{{ _("Version") }}</th><th>{{ _("Monitors") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for p in probes %}
+    <tr>
+      <td><b>{{ p.name }}</b>{% if p.id == 1 %} <span class="muted">({{ _("built in") }})</span>{% endif %}{% if p.description %}<br><span class="muted small">{{ p.description }}</span>{% endif %}</td>
+      <td>
+        {% if not p.enabled %}<span class="badge b-paused">{{ _("disabled") }}</span>
+        {% elif is_online(p, now) %}<span class="badge b-ok">{{ _("online") }}</span>
+        {% elif p.last_seen %}<span class="badge b-alert">{{ _("offline") }}</span>
+        {% else %}<span class="badge b-unknown">{{ _("never seen") }}</span>{% endif %}
+        {% if p.last_seen %}<br><span class="muted small">{{ p.last_seen|ago }}</span>{% endif %}
+        {% if p.pull_error %}<br><span class="detail small">{{ p.pull_error }}</span>{% endif %}
+      </td>
+      <td>{{ _("pull") if p.pull_url else _("push") }}{% if p.pull_url %}<br><span class="mono small">{{ p.pull_url }}</span>{% endif %}</td>
+      <td class="mono small">{{ p.version or '–' }}</td>
+      <td>{{ p.monitors }}</td>
+      <td class="right nowrap">
+        <details class="inline-details">
+          <summary class="btn small">{{ _("Edit") }}</summary>
+          <form method="post" action="/settings/probes/{{ p.id }}" class="stack">
+            {% if p.id != 1 %}<label>{{ _("Name") }} <input name="name" value="{{ p.name }}" required></label>{% else %}<input type="hidden" name="name" value="{{ p.name }}">{% endif %}
+            <label>{{ _("Description") }} <input name="description" value="{{ p.description }}"></label>
+            {% if p.id != 1 %}
+            <label>{{ _("Pull URL (leave empty for push)") }} <input name="pull_url" value="{{ p.pull_url }}" class="mono" placeholder="https://probe.example.net:8100"></label>
+            <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if p.enabled }}> {{ _("Enabled") }}</label>
+            {% endif %}
+            <button class="btn small primary">{{ _("Save") }}</button>
+          </form>
+          {% if p.id != 1 %}
+          <form method="post" action="/settings/probes/{{ p.id }}/token" data-confirm="{{ _('Make a new token? The probe stops working until it is given the new one.') }}"><button class="btn small">{{ _("New token") }}</button></form>
+          <form method="post" action="/settings/probes/{{ p.id }}/delete" data-confirm="{{ _('Delete this probe? Monitors measured only from here move to the built-in probe.') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+          {% endif %}
+        </details>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<form method="post" action="/settings/probes" class="card form-grid">
+  <fieldset>
+    <legend>{{ _("Add a probe") }}</legend>
+    <div class="row2">
+      <label>{{ _("Name") }} <input name="name" required placeholder="akureyri"></label>
+      <label>{{ _("Description (optional)") }} <input name="description" placeholder="{{ _('Rack 3, Akureyri POP') }}"></label>
+    </div>
+    <label>{{ _("Pull URL (optional)") }} <input name="pull_url" class="mono" placeholder="https://probe.example.net:8100"></label>
+    <p class="hint">{{ _("Normally the probe calls this server over HTTPS (push), which works from behind NAT and firewalls. Give a pull URL only if the probe can't reach this server: then this server calls the probe instead.") }}</p>
+    <div><button class="btn primary">{{ _("Add probe") }}</button></div>
+  </fieldset>
+</form>
+{% endblock %}
+{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

@@ -6,7 +6,7 @@ from datetime import datetime
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients
-from .probes import PROBES, parse_status_spec, valid_host, validate_url
+from .probes import DNS_TYPES, PROBES, parse_status_spec, valid_host, validate_url
 
 DEFAULTS = {
     "name": "",
@@ -32,10 +32,20 @@ DEFAULTS = {
     "verify_tls": True,
     "timeout_ms": 5000,
     "tags": [],
+    "probe_ids": [1],
+    "min_bad_probes": 1,
+    "dns_name": None,
+    "dns_type": "A",
+    "dns_server": "",
+    "expect_value": "",
+    "tls_warn_days": 14,
+    "http_json_path": "",
+    "http_json_value": "",
 }
 
 # Sensible attempts-per-round defaults (the form switches between them)
-DEFAULT_ATTEMPTS = {"ping": 20, "tcp": 10, "http": 5}
+DEFAULT_ATTEMPTS = {"ping": 20, "tcp": 10, "http": 5, "dns": 5, "tls": 1, "mtr": 10, "push": 1}
+NO_TARGET = ("push",)  # types without a target to measure
 
 
 MAX_TAGS = 20
@@ -56,7 +66,9 @@ def parse_local_dt(v):
     v = (v or "").strip()
     if not v:
         return None
-    return datetime.fromisoformat(v).replace(tzinfo=settings.timezone)
+    dt = datetime.fromisoformat(v)
+    # The form sends local time without a zone; the API may send a zone of its own.
+    return dt if dt.tzinfo else dt.replace(tzinfo=settings.timezone)
 
 
 def parse_monitor_form(form) -> tuple[dict, list[str]]:
@@ -75,6 +87,14 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
     d["enabled"] = form.get("enabled") == "on"
     d["alerts_enabled"] = form.get("alerts_enabled") == "on"
     d["tags"] = parse_tags(form.get("tags") or "")
+    d["dns_name"] = (form.get("dns_name") or "").strip().rstrip(".") or None
+    d["dns_type"] = (form.get("dns_type") or "A").upper()
+    d["dns_server"] = (form.get("dns_server") or "").strip()
+    d["expect_value"] = (form.get("expect_value") or "").strip()
+    d["http_json_path"] = (form.get("http_json_path") or "").strip()
+    d["http_json_value"] = (form.get("http_json_value") or "").strip()
+    picked = form.getlist("probe_ids") if hasattr(form, "getlist") else form.get("probe_ids") or []
+    d["probe_ids"] = sorted({int(p) for p in picked if str(p).isdigit()}) or [1]
     if len(d["tags"]) > MAX_TAGS:
         errors.append(_("At most {n} tags.", n=MAX_TAGS))
     try:
@@ -86,6 +106,8 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
         d["timeout_ms"] = int(form.get("timeout_ms") or 5000)
         port = (form.get("port") or "").strip()
         d["port"] = int(port) if port else None
+        d["tls_warn_days"] = int(form.get("tls_warn_days") or 14)
+        d["min_bad_probes"] = int(form.get("min_bad_probes") or 1)
     except ValueError:
         errors.append(_("Numbers must be numbers."))
     try:
@@ -107,25 +129,48 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
             parse_status_spec(d["expected_status"])
         except ValueError:
             errors.append(_("Expected status must look like 200-399, 200,204 or 2xx."))
+    elif d["probe"] == "dns":
+        if not d["dns_name"] or not valid_host(d["dns_name"]):
+            errors.append(_("Enter the name to look up, e.g. example.com."))
+        if d["dns_type"] not in DNS_TYPES:
+            errors.append(_("Unknown DNS record type."))
+        if d["dns_server"] and not valid_host(d["dns_server"]):
+            errors.append(_("The DNS server must be an IP address."))
+        d["host"] = d["dns_name"] or ""
+    elif d["probe"] == "push":
+        d["host"] = "push"
+        d["pings"] = 1
     elif not valid_host(d["host"]):
         errors.append(_("Target must be a hostname or IP address."))
-    if d["probe"] == "tcp" and not (d["port"] and 1 <= d["port"] <= 65535):
+    if d["probe"] == "tls" and d["port"] is None:
+        d["port"] = 443
+    if d["probe"] in ("tcp", "tls") and not (d["port"] and 1 <= d["port"] <= 65535):
         errors.append(_("TCP probes need a port between 1 and 65535."))
-    if d["probe"] != "tcp":
+    if d["probe"] not in ("tcp", "tls"):
         d["port"] = None
+    if d["probe"] != "dns":
+        d["dns_name"] = None
+    if not 0 <= d["tls_warn_days"] <= 365:
+        errors.append(_("Warn about certificates 0–365 days ahead."))
+    if d["min_bad_probes"] < 1:
+        d["min_bad_probes"] = 1
     if d["probe"] != "http":
         d["url"] = None
-    if d["probe"] != "ping" and not 100 <= d["timeout_ms"] <= 30000:
+    if d["probe"] not in ("ping", "mtr", "push") and not 100 <= d["timeout_ms"] <= 30000:
         errors.append(_("Timeout must be between 100 and 30000 ms."))
     if d["mode"] not in ("continuous", "scheduled"):
         errors.append(_("Unknown mode."))
-    if not 10 <= d["interval_s"] <= 3600:
-        errors.append(_("Interval must be between 10 and 3600 seconds."))
+    if d["probe"] == "push" and not 10 <= d["interval_s"] <= 7 * 86400:
+        errors.append(_("A heartbeat can be expected every 10 seconds to every 7 days."))
+    elif d["probe"] != "push" and not 10 <= d["interval_s"] <= 86400:
+        errors.append(_("Interval must be between 10 and 86400 seconds."))
     if not 1 <= d["pings"] <= 100:
         errors.append(_("Pings per round must be 1–100."))
-    elif d["probe"] == "ping" and d["pings"] + 5 > d["interval_s"]:
+    elif d["probe"] == "push":
+        pass  # the interval is how often a heartbeat is expected
+    elif d["probe"] in ("ping", "mtr") and d["pings"] + 5 > d["interval_s"]:
         errors.append(_("Pings are sent 1 per second – interval must be at least pings + 5 seconds."))
-    elif d["probe"] != "ping" and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
+    elif d["probe"] not in ("ping", "mtr") and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
         errors.append(_("Attempts start 1 per second – interval must be at least attempts + timeout + 5 seconds."))
     if not 1 <= d["consecutive"] <= 100:
         errors.append(_("Consecutive bad rounds must be 1–100."))
@@ -169,4 +214,13 @@ FIELDS = [
     "verify_tls",
     "timeout_ms",
     "tags",
+    "probe_ids",
+    "min_bad_probes",
+    "dns_name",
+    "dns_type",
+    "dns_server",
+    "expect_value",
+    "tls_warn_days",
+    "http_json_path",
+    "http_json_value",
 ]

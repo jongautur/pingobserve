@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import db
+from . import audit, db
 from . import series as graph_data
 from .config import settings
 from .i18n import _
@@ -75,6 +75,7 @@ async def share_create(request: Request, mid: int, user: dict = Depends(current_
             raise HTTPException(404, "Monitor not found")
         url = create(c, m, period, days, form.get("show_target") == "on", (form.get("note") or "").strip(), user["id"])
     request.session["new_share_link"] = url  # shown once, on the monitor page
+    audit.log(user, "create", "share_link", mid, m["name"])
     flash(request, _("Share link created. Copy it now: it can't be shown again."), "success")
     return RedirectResponse(f"/monitors/{mid}#share", status_code=303)
 
@@ -86,6 +87,7 @@ def share_revoke(request: Request, mid: int, lid: int, user: dict = Depends(curr
             "UPDATE share_links SET revoked_at = now() WHERE id = %s AND monitor_id = %s AND revoked_at IS NULL",
             (lid, mid),
         )
+    audit.log(user, "revoke", "share_link", lid)
     flash(request, _("Share link revoked."), "success")
     return RedirectResponse(f"/monitors/{mid}#share", status_code=303)
 
@@ -129,4 +131,4 @@ def share_series(token: str, range: str = "24h"):  # noqa: A002
     link, m = resolve(token)
     period = (link["period_start"], link["period_end"]) if link["period_start"] else None
     with db.conn() as c:
-        return graph_data.payload(c, m, range, period=period, allowed=LIVE_RANGES)
+        return graph_data.payload(c, m, range, m["probe_ids"][0], period=period, allowed=LIVE_RANGES)

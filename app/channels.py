@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from psycopg.types.json import Jsonb
 
-from . import __version__, db, mailer
+from . import __version__, audit, db, mailer
 from .i18n import N_, _
 from .mailer import parse_recipients
 from .monitor_form import parse_tags
@@ -190,6 +190,7 @@ async def channel_create(request: Request, user: dict = Depends(admin_user)):
         for e in errors:
             flash(request, e, "error")
         return render(request, "channel_form.html", user, ch=d, kinds=KINDS, is_new=True, status_code=400)
+    audit.log(user, "create", "channel", None, d["name"])
     flash(request, _("Channel '{name}' created.", name=d["name"]), "success")
     return RedirectResponse("/settings/channels", status_code=303)
 
@@ -219,6 +220,7 @@ async def channel_update(request: Request, cid: int, user: dict = Depends(admin_
                       all_monitors=%(all_monitors)s, tags=%(tags)s WHERE id=%(id)s""",
             d | {"config": Jsonb(d["config"]), "id": cid},
         )
+    audit.log(user, "update", "channel", cid, d["name"])
     flash(request, _("Channel '{name}' saved.", name=d["name"]), "success")
     return RedirectResponse("/settings/channels", status_code=303)
 
@@ -228,6 +230,7 @@ def channel_delete(request: Request, cid: int, user: dict = Depends(admin_user))
     with db.conn() as c:
         row = c.execute("DELETE FROM channels WHERE id = %s RETURNING name", (cid,)).fetchone()
     if row:
+        audit.log(user, "delete", "channel", cid, row["name"])
         flash(request, _("Deleted '{name}'.", name=row["name"]), "success")
     return RedirectResponse("/settings/channels", status_code=303)
 

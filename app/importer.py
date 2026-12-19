@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 
-from . import db
+from . import audit, db
 from .i18n import _
 from .monitor_form import DEFAULT_ATTEMPTS, DEFAULTS, FIELDS, parse_monitor_form, parse_tags
 from .probes import parse_target
@@ -233,5 +233,6 @@ async def import_submit(request: Request, user: dict = Depends(current_user)):
                         [r.data[k] for k in FIELDS] + [user["id"]],
                     )
                     created += 1
+    audit.log(user, "import", "monitor", None, _("{n} monitor(s)", n=created))
     flash(request, _("Imported {n} monitor(s).", n=created), "success")
     return RedirectResponse("/", status_code=303)

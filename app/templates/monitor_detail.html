@@ -52,6 +52,12 @@
       {% if m.mode == 'scheduled' %}<button data-range="window">{{ _("Window") }}</button>{% endif %}
       {% for r in ['1h','3h','12h','24h','7d','30d','1y'] %}<button data-range="{{ r }}">{{ r }}</button>{% endfor %}
     </div>
+    {% if locations|length > 1 %}
+    <div class="seg" id="probes" aria-label="{{ _('Location') }}">
+      {% for l in locations %}<button data-probe="{{ l.id }}" class="{{ 'on' if loop.first }}">{{ l.name }}</button>{% endfor %}
+      <button data-probe="all" title="{{ _('Median from every location in one graph') }}">{{ _("Compare") }}</button>
+    </div>
+    {% endif %}
     <div class="legend-note">
       <span class="sw sw-med"></span> {{ _("median") }}
       <span class="sw sw-smoke"></span> {{ _("spread (min–max, 10–90%, 25–75%)") }}
@@ -64,6 +70,60 @@
   <div class="stats" id="stats"></div>
 </div>
 
+{% if new_push_url or m.probe == 'push' %}
+<div class="card">
+  <h2>{{ _("Push URL") }}</h2>
+  {% if new_push_url %}
+    <div class="flash flash-success">
+      <p>{{ _("Copy it now, it can't be shown again:") }}</p>
+      <input class="mono copy" readonly value="{{ new_push_url }}" onclick="this.select()">
+    </div>
+  {% endif %}
+  <p class="muted">{{ _("Call this URL (GET or POST) each time the job has run, at least every {interval} seconds. Add ?status=down&msg=… to report a failure, and &ping=… for a time in ms to graph.", interval=m.interval_s) }}</p>
+  <pre class="mono small">curl -fsS -m 10 --retry 3 "{{ new_push_url or (settings.base_url ~ '/api/push/<token>') }}"</pre>
+  <form method="post" action="/monitors/{{ m.id }}/push-token" data-confirm="{{ _('Make a new URL? The current one stops working.') }}"><button class="btn small">{{ _("New URL") }}</button></form>
+  {% if m.last_push %}<p class="muted">{{ _("Last call {ago}", ago=m.last_push|ago) }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if locations|length > 1 %}
+<div class="card">
+  <h2>{{ _("Locations") }}</h2>
+  <p class="muted">{{ _("Alerts when {n} of {total} locations see a problem.", n=[m.min_bad_probes, locations|length]|min, total=locations|length) }}</p>
+  <table class="table compact">
+    <thead><tr><th>{{ _("Probe") }}</th><th>{{ _("Last round") }}</th><th>{{ _("State") }}</th><th>{{ _("Detail") }}</th></tr></thead>
+    <tbody>
+    {% for l in locations %}
+      <tr>
+        <td>{{ l.name }}</td>
+        <td>{{ l.last_check|ago if l.last_check else '–' }}</td>
+        <td>{% if l.last_check is none %}<span class="badge b-unknown">{{ _("no data") }}</span>{% elif l.fail_count >= m.consecutive %}<span class="badge b-alert">{{ _("bad") }}</span>{% elif l.fail_count %}<span class="badge b-pending">{{ _("{n} bad in a row", n=l.fail_count) }}</span>{% else %}<span class="badge b-ok">{{ _("ok") }}</span>{% endif %}</td>
+        <td class="detail">{{ l.last_error or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if m.probe == 'mtr' %}
+<div class="card" id="hops">
+  <div class="chart-head">
+    <h2>{{ _("Path to the target") }}</h2>
+    <div class="inline-form wrap">
+      {% if locations|length > 1 %}
+      <select id="hop-probe" name="probe" aria-label="{{ _('Location') }}">{% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select>
+      {% endif %}
+      <select id="hop-time" name="t" aria-label="{{ _('Round') }}">
+        <option value="">{{ _("Latest") }}</option>
+        {% for t in hop_times %}<option value="{{ t.isoformat() }}">{{ t|dt('%H:%M:%S') }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div id="hop-table" hx-get="/monitors/{{ m.id }}/hops" hx-trigger="load, every 60s, change from:#hop-time, change from:#hop-probe" hx-include="#hop-time, #hop-probe"></div>
+</div>
+{% endif %}
+
 <div class="grid2">
   <div class="card">
     <h2>{{ _("Last round") }}</h2>
@@ -74,7 +134,7 @@
       <div class="rtts mono">
         {% for r in last.rtts %}<span class="{{ 'lost' if r is none }}">{{ '%.1f'|format(r) if r is not none else (_('lost') if m.probe == 'ping' else _('failed')) }}</span>{% endfor %}
       </div>
-      {% if last.detail %}<p class="detail">{{ _("Failures:") }} {{ last.detail }}</p>{% endif %}
+      {% if last.detail %}<p class="detail">{{ _("Failures:") if last.received < last.sent else _("Detail:") }} {{ last.detail }}</p>{% endif %}
     {% else %}
       <p class="muted">{{ _("No data yet.") }}{% if p == 'pending' %} {{ _("The window hasn't started.") }}{% endif %}</p>
     {% endif %}

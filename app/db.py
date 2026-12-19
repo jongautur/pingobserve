@@ -53,12 +53,14 @@ def sync_policies(c) -> None:
         "measurements_5m": max(ROLLUP_5M_MIN_DAYS, raw_days),
         "measurements_1h": max(ROLLUP_5M_MIN_DAYS, settings.rollup_retention_days),
         "measurements_1d": max(ROLLUP_5M_MIN_DAYS, settings.rollup_retention_days),
+        "hops": raw_days,
     }
     compress = {
         "measurements": settings.compress_after_days,
         "measurements_5m": 7,
         "measurements_1h": 14,
         "measurements_1d": 30,
+        "hops": settings.compress_after_days,
     }
     for rel in keep:
         c.execute("SELECT remove_retention_policy(%s, if_exists => TRUE)", (rel,))

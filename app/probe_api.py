@@ -29,8 +29,10 @@ LAST_SEEN_EVERY = timedelta(seconds=30)
 # What a probe needs to know about a monitor, and nothing more.
 CONFIG_COLUMNS = (
     "id, probe, host, port, url, http_method, expected_status, http_keyword, verify_tls, timeout_ms, "
-    "interval_s, pings, mode, starts_at, ends_at"
+    "interval_s, pings, mode, starts_at, ends_at, dns_name, dns_type, dns_server, expect_value, tls_warn_days, "
+    "http_json_path, http_json_value"
 )
+MAX_HOPS = 64
 
 
 def current_probe(
@@ -65,14 +67,34 @@ def config(request: Request, response: Response, probe: dict = Depends(current_p
         etag = f'"{revision}"'
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})
-        # Every monitor runs on the built-in probe for now; per-probe assignment comes with remote probes.
-        monitors = c.execute(
-            f"""SELECT {CONFIG_COLUMNS} FROM monitors
-                WHERE enabled AND (mode = 'continuous' OR ends_at > now())
-                ORDER BY id"""
-        ).fetchall()
+        monitors = monitors_for(c, probe["id"])
     response.headers["ETag"] = etag
     return {"revision": revision, "probe": probe["name"], "server_version": __version__, "monitors": monitors}
+
+
+def monitors_for(c, probe_id: int) -> list[dict]:
+    """The monitors a probe runs: those assigned to it, apart from push monitors (nobody runs those)."""
+    return c.execute(
+        f"""SELECT {CONFIG_COLUMNS} FROM monitors
+            WHERE enabled AND probe <> 'push' AND %s = ANY(probe_ids)
+              AND (mode = 'continuous' OR ends_at > now())
+            ORDER BY id""",
+        (probe_id,),
+    ).fetchall()
+
+
+def config_revision(c) -> int:
+    return c.execute("SELECT revision FROM config_state").fetchone()["revision"]
+
+
+class Hop(BaseModel):
+    hop: int = Field(ge=1, le=MAX_HOPS)
+    host: str = Field(max_length=255)
+    sent: int = Field(ge=0, le=MAX_ATTEMPTS)
+    loss: float = Field(ge=0, le=100)
+    best: float | None = None
+    avg: float | None = None
+    worst: float | None = None
 
 
 class Round(BaseModel):
@@ -81,6 +103,7 @@ class Round(BaseModel):
     sent: int = Field(ge=1, le=MAX_ATTEMPTS)
     rtts: list[float | None] = Field(max_length=MAX_ATTEMPTS)  # one per attempt, null = failed, in ms
     error: str | None = Field(default=None, max_length=500)
+    hops: list[Hop] | None = Field(default=None, max_length=MAX_HOPS)
 
     @field_validator("time")
     @classmethod
@@ -97,6 +120,11 @@ class Batch(BaseModel):
 @router.post("/results")
 def results(batch: Batch, probe: dict = Depends(current_probe)):
     """Store a batch of rounds. Safe to repeat: rounds already stored are ignored."""
+    return store(probe, batch)
+
+
+def store(probe: dict, batch: Batch) -> dict:
+    """Validate and store rounds from a probe (push or pull)."""
     now = datetime.now(UTC)
     oldest = now - timedelta(days=settings.raw_retention_days)
     accepted, rejected = [], 0

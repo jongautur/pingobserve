@@ -18,7 +18,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from . import db, maintenance
+from . import audit, db, maintenance
 from .config import settings
 from .i18n import N_, _
 from .web import admin_user, current_user, flash, render, templates
@@ -449,6 +449,7 @@ async def page_create(request: Request, user: dict = Depends(admin_user)):
                 d,
             ).fetchone()["id"]
             _save_entries(c, pid, entries)
+    audit.log(user, "create", "status_page", pid, d["title"])
     flash(request, _("Status page created: {url}", url=f"{settings.base_url}/status/{d['slug']}"), "success")
     return RedirectResponse(f"/status-pages/{pid}", status_code=303)
 
@@ -495,6 +496,7 @@ async def page_update(request: Request, pid: int, user: dict = Depends(admin_use
                 d | {"id": pid},
             )
             _save_entries(c, pid, entries)
+    audit.log(user, "update", "status_page", pid, d["title"])
     flash(request, _("Status page saved."), "success")
     return RedirectResponse(f"/status-pages/{pid}", status_code=303)
 
@@ -505,6 +507,7 @@ def page_delete(request: Request, pid: int, user: dict = Depends(admin_user)):
         row = c.execute("DELETE FROM status_pages WHERE id = %s RETURNING title", (pid,)).fetchone()
     _cache.pop(pid, None)
     if row:
+        audit.log(user, "delete", "status_page", pid, row["title"])
         flash(request, _("Deleted '{name}'.", name=row["title"]), "success")
     return RedirectResponse("/status-pages", status_code=303)
 
@@ -529,6 +532,7 @@ async def incident_create(request: Request, pid: int, user: dict = Depends(curre
                 (iid, message),
             )
             _touch(c, pid)
+    audit.log(user, "create", "incident", iid, title)
     flash(request, _("Incident posted."), "success")
     return RedirectResponse(f"/status-pages/{pid}#incidents", status_code=303)
 
@@ -554,5 +558,6 @@ async def incident_update(request: Request, pid: int, iid: int, user: dict = Dep
                 (status, iid),
             )
             _touch(c, pid)
+    audit.log(user, status, "incident", iid, message[:100])
     flash(request, _("Incident updated."), "success")
     return RedirectResponse(f"/status-pages/{pid}#incidents", status_code=303)

@@ -1,0 +1,23 @@
+{% if hops %}
+<p class="muted">{{ when|dt('%Y-%m-%d %H:%M:%S') }}</p>
+<table class="table compact hops">
+  <thead><tr><th>#</th><th>{{ _("Host") }}</th><th class="right">{{ _("Loss") }}</th><th class="right">{{ _("Best") }}</th><th class="right">{{ _("Avg") }}</th><th class="right">{{ _("Worst") }}</th><th></th></tr></thead>
+  <tbody>
+  {% set top = (hops|map(attribute='worst')|reject('none')|list|max) or 1 %}
+  {% for h in hops %}
+    <tr class="{{ 'lossy' if h.loss > 0 }}">
+      <td>{{ h.hop }}</td>
+      <td class="mono">{{ h.host }}</td>
+      <td class="right {{ 'bad' if h.loss >= 100 else ('warn' if h.loss > 0) }}">{{ '%.0f'|format(h.loss) }}%</td>
+      <td class="right">{{ h.best|ms }}</td>
+      <td class="right">{{ h.avg|ms }}</td>
+      <td class="right">{{ h.worst|ms }}</td>
+      <td class="hopbar">{% if h.avg is not none %}<span style="left: {{ (100 * h.best / top)|round(1) }}%; width: {{ [(100 * (h.worst - h.best) / top)|round(1), 0.5]|max }}%"></span><i style="left: {{ (100 * h.avg / top)|round(1) }}%"></i>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="hint">{{ _("Loss at a middle hop that doesn't carry on to later hops is usually the router limiting its own replies, not real loss.") }}</p>
+{% else %}
+<p class="muted">{{ _("No traceroute yet.") }}</p>
+{% endif %}

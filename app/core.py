@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Core process: delivers notifications, writes quick-watch summaries, cleans up.
+"""Core process: delivers notifications, writes quick-watch summaries, notices missed heartbeats
+and silent probes, talks to probes in pull mode, cleans up.
 
 Run with:  python -m app core
 
@@ -13,7 +14,7 @@ import time
 
 import psycopg
 
-from . import alerts, db, outbox
+from . import alerts, audit, db, outbox, probes_admin, pull, push
 from .config import settings
 
 log = logging.getLogger("pingobserve.core")
@@ -31,6 +32,12 @@ class Core:
     def tick(self) -> None:
         """One round of duties. Each duty is safe to run concurrently, the lock just avoids double work."""
         alerts.build_summaries()
+        with db.conn() as c:
+            with c.transaction():
+                push.check_missed(c)
+            with c.transaction():
+                probes_admin.check_offline(c)
+        pull.exchange_all()
         while outbox.deliver_due(db.conn) == outbox.BATCH:
             pass  # a full batch means there may be more waiting
         if time.monotonic() - self.last_housekeeping >= HOUSEKEEPING_SECONDS:
@@ -38,6 +45,8 @@ class Core:
             removed = outbox.cleanup(db.conn)
             if removed:
                 log.info("Removed %d old notification(s) from the outbox", removed)
+            with db.conn() as c:
+                audit.cleanup(c)
 
     def lead(self, lock_conn: psycopg.Connection) -> None:
         """Do the work for as long as the leader lock's connection is alive."""
@@ -67,6 +76,7 @@ class Core:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     db.init_pool()
     db.init_schema()
     Core().run()

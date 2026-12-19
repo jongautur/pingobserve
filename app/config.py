@@ -73,6 +73,12 @@ class Settings:
     # Rounds kept in memory while the server can't be reached: 250,000 is about 4 hours of
     # 1,000 monitors at one round a minute, or 2 days of 100. Roughly 1 KB of memory per round.
     probe_buffer = int(os.getenv("PROBE_BUFFER", "250000"))
+    audit_retention_days = int(os.getenv("AUDIT_RETENTION_DAYS", "365"))
+    # Keep unsent rounds in this file too, so they survive a restart of the probe.
+    probe_buffer_file = os.getenv("PROBE_BUFFER_FILE", "")
+    # Pull mode: the server calls the probe on this address (host:port), with this secret.
+    probe_listen = os.getenv("PROBE_LISTEN", "")
+    probe_pull_secret = os.getenv("PROBE_PULL_SECRET", "")
 
     @property
     def oidc_enabled(self) -> bool:

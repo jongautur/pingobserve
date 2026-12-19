@@ -13,6 +13,7 @@
   const c = name => css.getPropertyValue(name).trim();
   let plot = null;
   let range = el.dataset.range || '3h';
+  let probe = el.dataset.probe || '';
 
   const fmtMs = (u, v) => v == null ? '–' : v.toFixed(1) + ' ms';
   const fmtPct = (u, v) => v == null ? '–' : v.toFixed(0) + ' %';
@@ -106,10 +107,55 @@
   }
 
   async function load() {
-    const res = await fetch(`${seriesUrl}?range=${encodeURIComponent(range)}`);
+    if (probe === 'all') return loadOverlay();
+    const res = await fetch(`${seriesUrl}?range=${encodeURIComponent(range)}${probe ? '&probe=' + probe : ''}`);
     if (res.status === 401) { location.href = '/login'; return; }
     if (!res.ok) return;
     render(await res.json());
+  }
+
+  // Compare locations: one median line per probe, on a shared time axis.
+  const OVERLAY_COLORS = ['#22c55e', '#60a5fa', '#f59e0b', '#e879f9', '#2dd4bf', '#f87171', '#a3e635', '#c084fc'];
+
+  async function loadOverlay() {
+    const buttons = [...document.querySelectorAll('#probes button')].filter(b => b.dataset.probe !== 'all');
+    const results = await Promise.all(buttons.map(async b => {
+      const res = await fetch(`${seriesUrl}?range=${encodeURIComponent(range)}&probe=${b.dataset.probe}`);
+      if (res.status === 401) { location.href = '/login'; return null; }
+      return res.ok ? { name: b.textContent, j: await res.json() } : null;
+    }));
+    const ok = results.filter(r => r && r.j.data.t.length);
+    if (!ok.length) return;
+    const data = uPlot.join(ok.map(r => [r.j.data.t, r.j.data.median]));
+    const first = ok[0].j;
+    let top = 1;
+    for (const r of ok) for (const v of r.j.data.p90) if (v != null && v > top) top = v;
+    const axis = { stroke: c('--muted'), grid: { stroke: c('--grid'), width: 1 }, ticks: { stroke: c('--grid') } };
+    const opts = {
+      width: el.clientWidth,
+      height: 340,
+      cursor: { drag: { x: true, y: false } },
+      scales: { x: { time: true, range: [first.start, first.end] }, y: { range: () => [0, top * 1.4] } },
+      series: [{}, ...ok.map((r, i) => ({
+        label: r.name, stroke: OVERLAY_COLORS[i % OVERLAY_COLORS.length], width: 2, spanGaps: true,
+        points: { show: false }, value: fmtMs,
+      }))],
+      axes: [axis, { ...axis, label: 'ms', size: 60 }],
+      legend: { live: true },
+    };
+    if (plot) plot.destroy();
+    plot = new uPlot(opts, data, el);
+    const f = v => v == null ? '–' : v.toFixed(1) + ' ms';
+    statsEl.replaceChildren(...ok.map(r => {
+      const div = document.createElement('div');
+      const label = document.createElement('span');
+      const val = document.createElement('b');
+      const s = r.j.stats || {};
+      label.textContent = r.name;
+      val.textContent = `${f(s.avg_median)} · ${s.avg_loss == null ? '–' : s.avg_loss.toFixed(2) + ' %'}`;
+      div.append(label, val);
+      return div;
+    }));
   }
 
   function select(r) {
@@ -119,6 +165,11 @@
   }
 
   document.querySelectorAll('#ranges button').forEach(b => b.addEventListener('click', () => select(b.dataset.range)));
+  document.querySelectorAll('#probes button').forEach(b => b.addEventListener('click', () => {
+    probe = b.dataset.probe;
+    document.querySelectorAll('#probes button').forEach(x => x.classList.toggle('on', x === b));
+    load();
+  }));
   window.addEventListener('resize', () => plot && plot.setSize({ width: el.clientWidth, height: 340 }));
   select(range);
   setInterval(load, 30000);

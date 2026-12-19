@@ -36,6 +36,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   one, with current state, uptime over 24 hours to 90 days, a bar per day, an optional latency line, incidents with
   updates and upcoming maintenance. Targets are never shown. Public or login-only, cached for 30 seconds,
   also as JSON, with status and uptime badges (SVG) for each row.
+- **Remote probes:** add measuring locations in Settings → Probes (token shown once, status, version and monitor
+  count), run the image there as `probe`, and pick per monitor where it is measured from. Each location keeps its own
+  alert count; a monitor alerts when a set number of locations see a problem at once, and the alert names them.
+  The graph switches between locations. Admins hear when a probe goes silent and when it is back.
+- **Pull mode** for probes the server can reach but that can't reach the server (`PROBE_LISTEN`, `PROBE_PULL_SECRET`):
+  the core process brings config and takes results, and rounds are only dropped once stored.
+- Probes can keep unsent rounds on disk (`PROBE_BUFFER_FILE`), so a restart loses nothing.
+- **New monitor types:** DNS (query time, record type, server, expected answer), TLS certificate (handshake time,
+  alert N days before expiry), ping + traceroute (MTR, with loss and latency per hop shown under the graph), and push
+  (heartbeat URL for jobs and devices, with optional status, message and time). HTTP checks can require a JSON field
+  to have a value. Probe types are plugins (`probes.register`).
+- **JSON API** at `/api/v1` (monitors, graphs, events, probes) with OpenAPI docs at `/api/v1/docs`, and **API tokens**
+  (read or write) in Settings → API tokens.
+- **Prometheus metrics** at `/metrics`.
+- **Audit log** of changes made in the UI and through the API, in Settings → Audit log (`AUDIT_RETENTION_DAYS`).
+- A load test (`scripts/loadtest.py`) runs in CI.
+- Docs: remote probes, the API, backup and restore, upgrading.
 - **Separate roles: web, core and probe**, all from one image.
   - Probes need no database: they fetch their monitors from web (ETag, so unchanged config costs a 304) and send
     results back in batches with a token. They keep measuring and buffer results while web is unreachable.
@@ -48,8 +65,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - TimescaleDB rollups at 5 minutes, 1 hour and 1 day. Graphs over 7 days, 30 days and a year read these instead of
   averaging raw rounds on every request, and a quick watch older than the raw retention still has its graph.
 - Compression of raw rounds and rollups (`COMPRESS_AFTER_DAYS`, default 7), with `ROLLUP_RETENTION_DAYS` for the rollups.
-- Every round records which probe took it (the built-in probe for now; groundwork for remote probes)
-  and whether it passed the monitor's thresholds (groundwork for uptime and status pages).
+- Every round records which probe took it and whether it passed the monitor's thresholds.
 - The graph API reports uptime for the range.
 - Database tests against a real TimescaleDB in CI.
 

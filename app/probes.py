@@ -8,10 +8,18 @@ spaced one second apart, and each attempt yields a round-trip time in ms or
 - ``ping``: ICMP echo via fping (``fping -C N`` prints N RTTs per target, '-' = lost)
 - ``tcp``:  time to complete a TCP handshake to host:port (DNS resolved once per round)
 - ``http``: time for a full HTTP(S) request on a fresh connection (TCP + TLS + response),
-            checking the status code and optionally a keyword in the body
+            checking the status code and optionally a keyword or a JSON field in the body
+- ``dns``:  time for a DNS query, checking an answer comes back (and optionally contains a value)
+- ``tls``:  time for a TLS handshake, failing when the certificate is invalid or expires soon
+- ``mtr``:  a ping round plus a traceroute with per-hop loss and latency (needs ``mtr``)
+- ``push``: not measured by a probe: another system calls a URL (a heartbeat), see app/push.py
+
+Probe types are plugins: ``register()`` adds one, with the function that runs a round. Ping is
+special only in that rounds for many targets share fping invocations.
 """
 
 import asyncio
+import json
 import logging
 import re
 import socket
@@ -29,7 +37,7 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
-PROBES = ("ping", "tcp", "http")
+PROBES = ("ping", "tcp", "http", "dns", "tls", "mtr", "push")
 HOST_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,253}$")
 _LINE_RE = re.compile(r"^(\S+)\s+:\s+(.*)$")
 MAX_BODY = 1024 * 1024  # bytes read per HTTP response (for timing + keyword search)
@@ -41,6 +49,28 @@ class ProbeResult:
     sent: int
     rtts: list[float | None]  # one entry per attempt, None = failed
     error: str | None = None  # why attempts failed, e.g. "3× timeout"
+    hops: list[dict] | None = None  # mtr: one per hop, see probe_mtr()
+
+
+@dataclass
+class ProbeType:
+    name: str
+    run: Callable[[dict, float], Awaitable[ProbeResult]]  # (monitor row, spacing between attempts)
+    needs_port: bool = False
+    needs_url: bool = False
+
+
+REGISTRY: dict[str, ProbeType] = {}
+
+
+def register(name: str, **kw):
+    """Decorator: make an async ``run(monitor, spacing)`` available as a probe type."""
+
+    def deco(fn):
+        REGISTRY[name] = ProbeType(name, fn, **kw)
+        return fn
+
+    return deco
 
 
 class ProbeFailure(Exception):
@@ -113,6 +143,14 @@ def parse_target(text: str) -> dict:
 
 
 def display_target(m: dict) -> str:
+    if m.get("probe") == "push":
+        return "heartbeat"
+    if m.get("probe") == "dns":
+        return f"{m.get('dns_name') or m['host']} {m.get('dns_type') or 'A'}" + (
+            f" @{m['dns_server']}" if m.get("dns_server") else ""
+        )
+    if m.get("probe") == "tls":
+        return f"{m['host']}:{m.get('port') or 443}"
     if m.get("probe") == "http":
         return m.get("url") or m["host"]
     if m.get("probe") == "tcp" and m.get("port"):
@@ -303,6 +341,8 @@ async def probe_http(
     keyword: str = "",
     verify_tls: bool = True,
     spacing: float = 1.0,
+    json_path: str = "",
+    json_value: str = "",
 ) -> ProbeResult:
     timeout = timeout_ms / 1000
     ranges = parse_status_spec(expected_status)
@@ -329,27 +369,197 @@ async def probe_http(
                 raise ProbeFailure(f"HTTP {resp.status_code}")
             if needle and needle not in body:
                 raise ProbeFailure("keyword not found")
+            if json_path:
+                check_json(body, json_path, json_value)
             return elapsed
 
         return await _run_attempts(count, timeout, spacing, attempt)
 
 
-async def probe_monitor(m: dict, spacing: float = 1.0) -> ProbeResult:
-    """Run one round for a tcp/http monitor row."""
-    if m["probe"] == "tcp":
-        return await probe_tcp(m["host"], m["port"], m["pings"], m["timeout_ms"], spacing)
-    if m["probe"] == "http":
-        return await probe_http(
-            m["url"],
-            m["pings"],
-            m["timeout_ms"],
-            method=m["http_method"],
-            expected_status=m["expected_status"],
-            keyword=m["http_keyword"],
-            verify_tls=m["verify_tls"],
-            spacing=spacing,
+def json_lookup(data, path: str):
+    """'status', 'checks.db.ok', 'items.0.state' -> the value there; raises KeyError."""
+    for part in path.split("."):
+        if isinstance(data, list) and part.lstrip("-").isdigit():
+            data = data[int(part)]
+        elif isinstance(data, dict) and part in data:
+            data = data[part]
+        else:
+            raise KeyError(path)
+    return data
+
+
+def check_json(body: bytes, path: str, expected: str) -> None:
+    try:
+        value = json_lookup(json.loads(body), path)
+    except (ValueError, KeyError, IndexError) as e:
+        raise ProbeFailure(f"no JSON field {path}") from e
+    text = json.dumps(value) if isinstance(value, bool) or value is None else str(value)
+    if expected and text != expected:
+        raise ProbeFailure(f"{path} = {text[:40]}")
+
+
+@register("tcp", needs_port=True)
+async def _run_tcp(m: dict, spacing: float) -> ProbeResult:
+    return await probe_tcp(m["host"], m["port"], m["pings"], m["timeout_ms"], spacing)
+
+
+@register("http", needs_url=True)
+async def _run_http(m: dict, spacing: float) -> ProbeResult:
+    return await probe_http(
+        m["url"],
+        m["pings"],
+        m["timeout_ms"],
+        method=m["http_method"],
+        expected_status=m["expected_status"],
+        keyword=m["http_keyword"],
+        verify_tls=m["verify_tls"],
+        spacing=spacing,
+        json_path=m.get("http_json_path") or "",
+        json_value=m.get("http_json_value") or "",
+    )
+
+
+# --------------------------------------------------------------------------- #
+# DNS
+# --------------------------------------------------------------------------- #
+DNS_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "PTR", "SRV", "CAA")
+
+
+@register("dns")
+async def probe_dns(m: dict, spacing: float = 1.0) -> ProbeResult:
+    """Query ``dns_name`` (type ``dns_type``) at ``dns_server``, or the system resolver if empty.
+
+    An attempt fails on a timeout, an error answer (NXDOMAIN, SERVFAIL), an empty answer, or if
+    ``expect_value`` is set and no record contains it."""
+    import dns.asyncresolver
+    import dns.exception
+    import dns.resolver
+
+    name, rtype = m.get("dns_name") or m["host"], m.get("dns_type") or "A"
+    expect = (m.get("expect_value") or "").lower()
+    resolver = dns.asyncresolver.Resolver(configure=not m.get("dns_server"))
+    if m.get("dns_server"):
+        resolver.nameservers = [m["dns_server"]]
+    resolver.cache = None
+    resolver.lifetime = m["timeout_ms"] / 1000
+
+    async def attempt() -> float:
+        start = time.perf_counter()
+        try:
+            answer = await resolver.resolve(name, rtype, raise_on_no_answer=True, search=False)
+        except dns.resolver.NXDOMAIN as e:
+            raise ProbeFailure("NXDOMAIN") from e
+        except dns.resolver.NoAnswer as e:
+            raise ProbeFailure(f"no {rtype} record") from e
+        except dns.resolver.NoNameservers as e:
+            raise ProbeFailure("SERVFAIL") from e
+        except dns.exception.Timeout as e:
+            raise TimeoutError from e
+        elapsed = (time.perf_counter() - start) * 1000
+        if expect and not any(expect in r.to_text().lower() for r in answer):
+            raise ProbeFailure(f"answer lacks {expect[:40]}")
+        return elapsed
+
+    return await _run_attempts(m["pings"], m["timeout_ms"] / 1000 + 0.5, spacing, attempt)
+
+
+# --------------------------------------------------------------------------- #
+# TLS certificate
+# --------------------------------------------------------------------------- #
+def cert_days_left(cert: dict, now: float | None = None) -> float:
+    return (ssl.cert_time_to_seconds(cert["notAfter"]) - (now or time.time())) / 86400
+
+
+@register("tls", needs_port=True)
+async def probe_tls(m: dict, spacing: float = 1.0) -> ProbeResult:
+    """TLS handshake time to host:port (default 443). An attempt fails if the certificate doesn't
+    verify, or expires within ``tls_warn_days``; the detail says how many days are left."""
+    host, port = m["host"], m.get("port") or 443
+    warn = m.get("tls_warn_days", 14)
+    ctx = ssl.create_default_context()
+    days: list[float] = []
+
+    async def attempt() -> float:
+        start = time.perf_counter()
+        _reader, writer = await asyncio.open_connection(host, port, ssl=ctx, server_hostname=host)
+        elapsed = (time.perf_counter() - start) * 1000
+        cert = writer.get_extra_info("peercert")
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except (OSError, ssl.SSLError):
+            pass
+        left = cert_days_left(cert)
+        days.append(left)
+        if left < warn:
+            raise ProbeFailure(f"certificate expires in {max(left, 0):.0f} days")
+        return elapsed
+
+    res = await _run_attempts(m["pings"], m["timeout_ms"] / 1000, spacing, attempt)
+    if days and res.error is None:
+        res.error = f"certificate valid {min(days):.0f} more days"  # informational, the round is fine
+    return res
+
+
+# --------------------------------------------------------------------------- #
+# MTR: ping the target and trace the path (PingPlotter style)
+# --------------------------------------------------------------------------- #
+def parse_mtr(text: str) -> list[dict]:
+    """``mtr --json`` output -> [{hop, host, sent, loss, best, avg, worst}]."""
+    hubs = json.loads(text)["report"]["hubs"]
+    hops = []
+    for h in hubs:
+        lost = h.get("Loss%", 100.0) >= 100.0
+        hops.append(
+            {
+                "hop": int(h["count"]),
+                "host": h.get("host") or "???",
+                "sent": int(h.get("Snt", 0)),
+                "loss": float(h.get("Loss%", 100.0)),
+                "best": None if lost else float(h.get("Best", 0)),
+                "avg": None if lost else float(h.get("Avg", 0)),
+                "worst": None if lost else float(h.get("Wrst", 0)),
+            }
         )
-    raise ValueError(f"unsupported probe {m['probe']!r}")
+    return hops
+
+
+async def trace(host: str, count: int, timeout: float) -> list[dict]:
+    proc = await asyncio.create_subprocess_exec(
+        "mtr", "--json", "--no-dns", "-c", str(count), "-i", "1", host,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        raise
+    if proc.returncode != 0:
+        raise RuntimeError((err.decode(errors="replace").strip() or "mtr failed")[:200])
+    return parse_mtr(out.decode())
+
+
+@register("mtr")
+async def probe_mtr(m: dict, spacing: float = 1.0) -> ProbeResult:
+    """The round itself is an ordinary ping round to the target; the hops come alongside."""
+    count = m["pings"]
+    ping, hops = await asyncio.gather(
+        ping_many([m["host"]], count), trace(m["host"], count, count + 30), return_exceptions=True
+    )
+    res = ping[m["host"]] if isinstance(ping, dict) else ProbeResult(count, [None] * count, str(ping)[:200])
+    if isinstance(hops, BaseException):
+        res.error = res.error or f"traceroute failed: {_describe(hops)}"
+    else:
+        res.hops = hops
+    return res
+
+
+async def probe_monitor(m: dict, spacing: float = 1.0) -> ProbeResult:
+    """Run one round for a monitor row (any type but ping and push)."""
+    kind = REGISTRY.get(m["probe"])
+    if kind is None:
+        raise ValueError(f"unsupported probe {m['probe']!r}")
+    return await kind.run(m, spacing)
 
 
 # --------------------------------------------------------------------------- #

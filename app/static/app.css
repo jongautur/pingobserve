@@ -239,3 +239,11 @@ input.copy { width: 100%; }
 .input-prefix input { flex: 1; }
 .entries input, .entries select { width: 100%; }
 .grow { flex: 1; min-width: 200px; }
+
+/* Remote probes, MTR (0.4) */
+#probes { margin-left: .5rem; }
+.hops td.bad { color: var(--bad); } .hops td.warn { color: #eab308; }
+.hopbar { position: relative; width: 30%; min-width: 120px; }
+.hopbar span { position: absolute; top: 40%; height: 20%; background: var(--smoke2, #6b7280); border-radius: 2px; }
+.hopbar i { position: absolute; top: 20%; height: 60%; width: 2px; background: var(--median); }
+pre.small { white-space: pre-wrap; word-break: break-all; background: var(--panel2); padding: .5rem .75rem; border-radius: var(--radius); }
