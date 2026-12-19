@@ -1,8 +1,9 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Notification channels") }} · Ping Observe{% endblock %}
-{% block content %}
-{% call ui.page_header(_("Notification channels"), _("Where alerts, recoveries and quick-watch summaries go, besides each monitor's own email list.")) %}
+{% block settings_tab %}channels{% endblock %}
+{% block settings_content %}
+{% call ui.page_header(None, _("Where alerts, recoveries and quick-watch summaries go, besides each monitor's own email list."), level=2) %}
   <a class="btn primary" href="/settings/channels/new">+ {{ _("New channel") }}</a>
 {% endcall %}
 

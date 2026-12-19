@@ -1,0 +1,17 @@
+{#- Layout of every admin page: one "Settings" heading and a tab per area.
+    A page extends this, sets settings_tab, and fills settings_content. -#}
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+{{ ui.page_header(_("Settings")) }}
+{% set tab_items = [
+  ("general", _("General"), "/settings"),
+  ("channels", _("Notification channels"), "/settings/channels"),
+  ("probes", _("Probes"), "/settings/probes"),
+  ("users", _("Users"), "/users"),
+  ("tokens", _("API tokens"), "/settings/tokens"),
+  ("audit", _("Audit log"), "/settings/audit"),
+] %}
+{{ ui.tabs(tab_items, self.settings_tab()|trim) }}
+{% block settings_content %}{% endblock %}
+{% endblock %}

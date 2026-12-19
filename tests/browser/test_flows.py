@@ -197,3 +197,16 @@ def test_cross_site_form_posts_are_refused(page, server):
     assert r.status == 403
     r = page.request.post(f"{server}/monitors/bulk", form={"action": "pause"}, headers={"Origin": server})
     assert r.status != 403
+
+
+def test_settings_tabs(page):
+    nav = page.locator("nav.nav")
+    expect(nav.get_by_role("link", name="Probes")).to_have_count(0)  # admin pages live under Settings now
+    nav.get_by_role("link", name="Settings").click()
+    expect(page.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
+    page.get_by_role("tab", name="Notification channels").click()
+    page.get_by_role("link", name=re.compile("New channel")).first.click()
+    expect(page.get_by_role("tab", name="Notification channels")).to_have_attribute("aria-selected", "true")
+    page.get_by_role("tab", name="Users").click()
+    expect(page).to_have_url(re.compile("/users$"))
+    expect(nav.get_by_role("link", name="Settings")).to_have_attribute("aria-current", "page")

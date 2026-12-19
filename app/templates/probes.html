@@ -1,8 +1,9 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Probes") }} · Ping Observe{% endblock %}
-{% block content %}
-{{ ui.page_header(_("Probes"), _("Places measurements are taken from. Run more probes in other networks to see a problem from several sides, and pick on each monitor where it is measured from.")) }}
+{% block settings_tab %}probes{% endblock %}
+{% block settings_content %}
+{{ ui.page_header(None, _("Places measurements are taken from. Run more probes in other networks to see a problem from several sides, and pick on each monitor where it is measured from."), level=2) }}
 
 {% if new_secret %}
 {% set env %}{% if new_secret.token %}PROBE_SERVER_URL={{ new_secret.server }}

@@ -2,11 +2,13 @@
     UI components. Import with {% import "_ui.html" as ui with context %}.
     Styles live in static/css/components.css under the same names. -#}
 
-{#- Page title with an optional subtitle; the call block holds the action buttons. -#}
-{% macro page_header(title, subtitle=None) -%}
-<div class="page-head">
+{#- Page title with an optional subtitle; the call block holds the action buttons.
+    level=2 makes it a section heading, for pages under a shared heading (settings);
+    title may then be None when the tab already names the page. -#}
+{% macro page_header(title, subtitle=None, level=1) -%}
+<div class="page-head{{ ' section-head' if level > 1 }}">
   <div>
-    <h1>{{ title }}</h1>
+    {%- if title %}<h{{ level }}>{{ title }}</h{{ level }}>{% endif %}
     {%- if subtitle %}<p class="muted">{{ subtitle }}</p>{% endif %}
   </div>
   {%- if caller %}<div class="actions">{{ caller() }}</div>{% endif %}
