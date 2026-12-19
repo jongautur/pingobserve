@@ -1,8 +1,9 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("New channel") if is_new else ch.name }} · Ping Observe{% endblock %}
-{% block content %}
-{% call ui.page_header(_("New channel") if is_new else _("Edit channel")) %}
+{% block settings_tab %}channels{% endblock %}
+{% block settings_content %}
+{% call ui.page_header(_("New channel") if is_new else _("Edit channel"), level=2) %}
   <a class="btn" href="/settings/channels">{{ _("Cancel") }}</a>
 {% endcall %}
 <form method="post" class="card form-grid">

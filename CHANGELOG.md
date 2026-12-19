@@ -3,7 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] – 0.5.0
+## 0.5.1 – 2026-12-19
+
+### Changed
+- **Settings in one place:** the sidebar's six admin links are replaced by one Settings link. Settings has a tab
+  for each area: General (formerly System), Notification channels, Probes, Users, API tokens and Audit log.
+  Page addresses are unchanged.
+
+## 0.5.0 – 2026-12-19
 
 ### Fixed
 - The version shown in the footer and reported by probes was still 0.3.0.

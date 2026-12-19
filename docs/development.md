@@ -33,6 +33,9 @@ browser by uPlot from the JSON API.
 
 - `base.html` is the shell: the sidebar, flash messages and the content block. Add a page to the
   sidebar there, in the group it belongs to.
+- Admin pages extend `settings_base.html`, which adds the Settings heading and tabs: set
+  `{% block settings_tab %}` to the page's tab and put the page in `{% block settings_content %}`.
+  A new admin area is a tab there, not a sidebar link.
 - `_ui.html` holds the components. Use them instead of writing the markup again:
 
   | Macro | For |

@@ -32,13 +32,7 @@
       </div>
       {% if user.is_admin %}
       <div class="nav-group">
-        <span class="nav-title">{{ _("Administration") }}</span>
-        {{ ui.nav_link("/settings/channels", _("Notification channels")) }}
-        {{ ui.nav_link("/settings/probes", _("Probes")) }}
-        {{ ui.nav_link("/users", _("Users")) }}
-        {{ ui.nav_link("/settings/tokens", _("API tokens")) }}
-        {{ ui.nav_link("/settings/audit", _("Audit log")) }}
-        {{ ui.nav_link("/settings", _("System"), exact=True) }}
+        {{ ui.nav_link("/settings", _("Settings"), prefix=("/settings", "/users")) }}
       </div>
       {% endif %}
     </nav>

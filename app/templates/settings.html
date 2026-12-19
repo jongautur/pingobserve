@@ -1,8 +1,9 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% import "_ui.html" as ui with context %}
-{% block title %}{{ _("System") }} · Ping Observe{% endblock %}
-{% block content %}
-{{ ui.page_header(_("System"), _("System settings are read from environment variables (.env). Restart the containers after changing them.")) }}
+{% block title %}{{ _("Settings") }} · Ping Observe{% endblock %}
+{% block settings_tab %}general{% endblock %}
+{% block settings_content %}
+{{ ui.page_header(None, _("System settings are read from environment variables (.env). Restart the containers after changing them."), level=2) }}
 
 <div class="grid2">
   <div class="card">

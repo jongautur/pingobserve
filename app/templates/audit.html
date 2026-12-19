@@ -1,8 +1,9 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Audit log") }} · Ping Observe{% endblock %}
-{% block content %}
-{{ ui.page_header(_("Audit log"), _("Who changed what, through the web or the API. Kept for {n} days.", n=settings.audit_retention_days)) }}
+{% block settings_tab %}audit{% endblock %}
+{% block settings_content %}
+{{ ui.page_header(None, _("Who changed what, through the web or the API. Kept for {n} days.", n=settings.audit_retention_days), level=2) }}
 <form method="get" class="inline-form wrap filters">
   <select name="type"><option value="">{{ _("Everything") }}</option>{% for t in types %}<option {{ 'selected' if t == type }}>{{ t }}</option>{% endfor %}</select>
   <input name="user_q" value="{{ user_q }}" placeholder="{{ _('User') }}">

@@ -1,8 +1,9 @@
-{% extends "base.html" %}
+{% extends "settings_base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("API tokens") }} · Ping Observe{% endblock %}
-{% block content %}
-{% call ui.page_header(_("API tokens"), _("For scripts and other systems: the JSON API at /api/v1 and Prometheus metrics at /metrics.")) %}
+{% block settings_tab %}tokens{% endblock %}
+{% block settings_content %}
+{% call ui.page_header(None, _("For scripts and other systems: the JSON API at /api/v1 and Prometheus metrics at /metrics."), level=2) %}
   <a class="btn" href="/api/v1/docs">{{ _("API documentation") }}</a>
 {% endcall %}
 {% if new_token %}
