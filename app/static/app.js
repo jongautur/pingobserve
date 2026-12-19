@@ -42,7 +42,10 @@
       el.hidden = !show;
       if (!('showKeep' in el.dataset)) {
         const inputs = el.matches('input,select,textarea') ? [el] : el.querySelectorAll('input,select,textarea');
-        inputs.forEach((i) => { i.disabled = !show; });
+        // Rules can nest: an input stays off while any hidden section around it is hidden.
+        inputs.forEach((i) => {
+          i.disabled = !show || !!i.parentElement.closest('[data-show-when][hidden]:not([data-show-keep])');
+        });
       }
     });
   }
