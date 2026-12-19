@@ -32,9 +32,10 @@ services:
       db:
         condition: service_healthy
 
-  worker:
+  # Notifications, quick-watch summaries, housekeeping.
+  core:
     build: .
-    command: ["python", "-m", "app.worker"]
+    command: ["python", "-m", "app", "core"]
     restart: unless-stopped
     env_file:
       - path: .env
@@ -43,11 +44,24 @@ services:
       DATABASE_URL: postgresql://pingobserve:${POSTGRES_PASSWORD:-pingobserve}@db:5432/pingobserve
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
-    cap_add:
-      - NET_RAW
     depends_on:
       db:
         condition: service_healthy
+
+  # Takes the measurements and sends them to web; needs no database.
+  probe:
+    build: .
+    command: ["python", "-m", "app", "probe"]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PROBE_SERVER_URL: http://web:8000
+    cap_add:
+      - NET_RAW
+    depends_on:
+      - web
 
   # Catches all outgoing email for testing: http://localhost:8025
   # Remove this service (and set SMTP_* in .env) when using a real mail server.

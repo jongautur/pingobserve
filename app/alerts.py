@@ -1,0 +1,298 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Results and alerting: storing rounds, the alert state machine, notifications, summaries.
+
+Probes only measure. Their rounds arrive through the ingest API (app/probe_api.py) and are
+evaluated here, in the same transaction that stores them. Notifications go to the outbox
+(app/outbox.py) and are delivered by the core process (app/core.py).
+"""
+
+from datetime import datetime, timedelta
+
+from . import db, outbox
+from .config import settings
+from .i18n import _
+from .mailer import parse_recipients
+from .probes import ProbeResult, display_target, summarize
+
+# A quick watch's last rounds can arrive a little after its end (probes send in batches);
+# its summary waits this long so they are included.
+SUMMARY_GRACE = timedelta(minutes=2)
+
+
+def fmt_ms(v) -> str:
+    return "-" if v is None else f"{v:.1f} ms"
+
+
+def monitor_url(mid: int) -> str:
+    return f"{settings.base_url}/monitors/{mid}"
+
+
+def local(dt: datetime) -> str:
+    return dt.astimezone(settings.timezone).strftime("%Y-%m-%d %H:%M %Z")
+
+
+# --------------------------------------------------------------------------- #
+# Alert state machine
+# --------------------------------------------------------------------------- #
+def evaluate(m: dict, s: dict) -> list[str]:
+    """Return a list of reasons this round is 'bad' (empty = good)."""
+    reasons = []
+    if s["received"] == 0:
+        if m["probe"] == "ping":
+            reason = _("no replies (100% packet loss)")
+        else:
+            reason = _("all {n} attempts failed", n=s["sent"])
+        if s.get("error"):
+            reason += f" – {s['error']}"
+        reasons.append(reason)
+    else:
+        if m["loss_threshold"] is not None and s["loss"] >= m["loss_threshold"]:
+            template = (
+                "packet loss {loss}% (threshold {threshold}%)"
+                if m["probe"] == "ping"
+                else "{loss}% of attempts failed (threshold {threshold}%)"
+            )
+            reason = _(template, loss=f"{s['loss']:.0f}", threshold=f"{m['loss_threshold']:.0f}")
+            if s.get("error"):
+                reason += f" – {s['error']}"
+            reasons.append(reason)
+        if m["latency_threshold"] is not None and s["median"] is not None and s["median"] >= m["latency_threshold"]:
+            reasons.append(
+                _(
+                    "median latency {median} ms (threshold {threshold} ms)",
+                    median=f"{s['median']:.1f}",
+                    threshold=f"{m['latency_threshold']:.0f}",
+                )
+            )
+    return reasons
+
+
+def ingest(c, probe_id: int, rounds: list[dict]) -> int:
+    """Store rounds sent by a probe and run each monitor's alert state machine.
+
+    ``rounds`` are dicts with monitor_id, time (aware datetime), sent, rtts and error.
+    Runs inside the caller's transaction, so stored rounds, state changes, events and queued
+    notifications are committed together. Returns how many rounds were new.
+
+    - A round already stored (same monitor, probe and time) is ignored: probes re-send a batch
+      when they didn't get an answer.
+    - A round older than the monitor's latest is stored but doesn't move the state machine:
+      it arrived late, e.g. from a probe's buffer after an outage.
+    """
+    stored = 0
+    # Fixed lock order, so two batches for the same monitors can't deadlock.
+    for r in sorted(rounds, key=lambda r: (r["monitor_id"], r["time"])):
+        cur = c.execute("SELECT * FROM monitors WHERE id = %s FOR UPDATE", (r["monitor_id"],)).fetchone()
+        if cur is None:  # deleted meanwhile
+            continue
+        ts = r["time"]
+        s = summarize(ProbeResult(sent=r["sent"], rtts=r["rtts"], error=r.get("error")))
+        reasons = evaluate(cur, s)
+        new = c.execute(
+            """INSERT INTO measurements
+               (time, monitor_id, probe_id, sent, received, loss, ok,
+                min, p10, p25, median, p75, p90, max, avg, rtts, detail)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+               ON CONFLICT DO NOTHING
+               RETURNING 1""",
+            (
+                ts,
+                cur["id"],
+                probe_id,
+                s["sent"],
+                s["received"],
+                s["loss"],
+                not reasons,
+                s["min"],
+                s["p10"],
+                s["p25"],
+                s["median"],
+                s["p75"],
+                s["p90"],
+                s["max"],
+                s["avg"],
+                s["rtts"],
+                s["error"],
+            ),
+        ).fetchone()
+        if new is None:
+            continue
+        stored += 1
+        if cur["last_check"] is not None and ts <= cur["last_check"]:
+            continue
+
+        state, fail_count, since = cur["state"], cur["fail_count"], cur["state_since"]
+        if reasons:
+            fail_count += 1
+            if state != "alert" and fail_count >= cur["consecutive"]:
+                state, since = "alert", ts
+                _alert_mail(c, cur, s, "; ".join(reasons), ts)
+        else:
+            fail_count = 0
+            if state == "alert":
+                _recovery_mail(c, cur, s, ts - (since or ts), ts)
+                state, since = "ok", ts
+            elif state == "unknown":
+                state, since = "ok", ts
+
+        c.execute(
+            """UPDATE monitors SET state=%s, fail_count=%s, state_since=%s,
+                      last_check=%s, last_median=%s, last_loss=%s
+               WHERE id=%s""",
+            (state, fail_count, since, ts, s["median"], s["loss"], cur["id"]),
+        )
+    return stored
+
+
+def _event(c, monitor_id: int, kind: str, message: str) -> int:
+    return c.execute(
+        "INSERT INTO events (monitor_id, kind, message) VALUES (%s,%s,%s) RETURNING id",
+        (monitor_id, kind, message),
+    ).fetchone()["id"]
+
+
+def _recipients(m) -> list[str]:
+    return parse_recipients(m["notify_emails"]) if m["alerts_enabled"] else []
+
+
+def _lines(rows: list[tuple[str, object]]) -> str:
+    """Aligned 'Label:  value' lines for plain-text emails."""
+    labels = [f"{label}:" for label, _v in rows]
+    width = max(len(x) for x in labels) + 2
+    return "".join(f"{label.ljust(width)}{value}\n" for label, (_l, value) in zip(labels, rows, strict=False))
+
+
+def _alert_mail(c, m, s, reason, ts):
+    eid = _event(c, m["id"], "alert", reason)
+    subject = _("[Ping Observe] ALERT {name} ({host}): {reason}", name=m["name"], host=display_target(m), reason=reason)
+    last = _(
+        "{received}/{sent} replies, loss {loss}%, median {median}, min {min}, max {max}",
+        received=s["received"],
+        sent=s["sent"],
+        loss=f"{s['loss']:.0f}",
+        median=fmt_ms(s["median"]),
+        min=fmt_ms(s["min"]),
+        max=fmt_ms(s["max"]),
+    )
+    body = (
+        _lines(
+            [
+                (_("Monitor"), m["name"]),
+                (_("Target"), display_target(m)),
+                (_("Time"), local(ts)),
+                (_("Problem"), reason),
+                (_("Last round"), last),
+            ]
+        )
+        + f"\n{monitor_url(m['id'])}\n"
+    )
+    outbox.enqueue(c, _recipients(m), subject, body, eid)
+
+
+def _recovery_mail(c, m, s, duration, ts):
+    mins = int(duration.total_seconds() // 60)
+    eid = _event(c, m["id"], "recovery", _("recovered after {mins} min", mins=mins))
+    subject = _(
+        "[Ping Observe] RECOVERED {name} ({host}) after {mins} min", name=m["name"], host=display_target(m), mins=mins
+    )
+    status = _("OK again – loss {loss}%, median {median}", loss=f"{s['loss']:.0f}", median=fmt_ms(s["median"]))
+    body = (
+        _lines(
+            [
+                (_("Monitor"), m["name"]),
+                (_("Target"), display_target(m)),
+                (_("Time"), local(ts)),
+                (_("Status"), status),
+            ]
+        )
+        + f"\n{monitor_url(m['id'])}\n"
+    )
+    outbox.enqueue(c, _recipients(m), subject, body, eid)
+
+
+# --------------------------------------------------------------------------- #
+# Quick watch: summary when the window ends
+# --------------------------------------------------------------------------- #
+def build_summaries() -> int:
+    """Write the summary of every quick watch that has ended. Returns how many were written."""
+    n = 0
+    with db.conn() as c:
+        with c.transaction():
+            done = c.execute(
+                """SELECT * FROM monitors
+                   WHERE mode = 'scheduled' AND enabled AND NOT summary_sent
+                     AND ends_at <= now() - %s
+                   FOR UPDATE SKIP LOCKED""",
+                (SUMMARY_GRACE,),
+            ).fetchall()
+            for m in done:
+                st = c.execute(
+                    """SELECT count(*) AS rounds,
+                              avg(loss) AS avg_loss,
+                              max(loss) AS max_loss,
+                              count(*) FILTER (WHERE loss > 0) AS rounds_with_loss,
+                              avg(median) AS avg_median,
+                              min(min) AS best,
+                              max(max) AS worst,
+                              percentile_cont(0.95) WITHIN GROUP (ORDER BY median) AS p95_median
+                       FROM measurements
+                       WHERE monitor_id = %s AND time >= %s AND time <= %s""",
+                    (m["id"], m["starts_at"], m["ends_at"]),
+                ).fetchone()
+                alerts = c.execute(
+                    """SELECT count(*) AS n FROM events
+                       WHERE monitor_id = %s AND kind = 'alert' AND time >= %s AND time <= %s""",
+                    (m["id"], m["starts_at"], m["ends_at"]),
+                ).fetchone()["n"]
+
+                if st["rounds"]:
+                    if alerts == 0 and (st["max_loss"] or 0) == 0:
+                        verdict = _("No problems detected.")
+                    else:
+                        verdict = _(
+                            "{alerts} alert(s); {with_loss} of {rounds} rounds had packet loss.",
+                            alerts=alerts,
+                            with_loss=st["rounds_with_loss"],
+                            rounds=st["rounds"],
+                        )
+                    stats = _lines(
+                        [
+                            (_("Rounds"), st["rounds"]),
+                            (_("Average loss"), f"{st['avg_loss']:.2f}%"),
+                            (_("Worst round loss"), f"{st['max_loss']:.0f}%"),
+                            (_("Rounds with loss"), st["rounds_with_loss"]),
+                            (_("Average median"), fmt_ms(st["avg_median"])),
+                            (_("95th pct median"), fmt_ms(st["p95_median"])),
+                            (_("Best / worst RTT"), f"{fmt_ms(st['best'])} / {fmt_ms(st['worst'])}"),
+                            (_("Alerts"), alerts),
+                        ]
+                    )
+                else:
+                    verdict = _("No measurements were collected in this window.")
+                    stats = ""
+
+                eid = _event(c, m["id"], "summary", verdict)
+                c.execute("UPDATE monitors SET summary_sent = TRUE WHERE id = %s", (m["id"],))
+                subject = _(
+                    "[Ping Observe] Summary {name} ({host}): {verdict}",
+                    name=m["name"],
+                    host=display_target(m),
+                    verdict=verdict,
+                )
+                body = (
+                    _("Monitoring window finished.")
+                    + "\n\n"
+                    + _lines(
+                        [
+                            (_("Monitor"), m["name"]),
+                            (_("Target"), display_target(m)),
+                            (_("Window"), f"{local(m['starts_at'])} → {local(m['ends_at'])}"),
+                        ]
+                    )
+                    + f"\n{verdict}\n\n{stats}\n"
+                    + _("Graph")
+                    + f": {monitor_url(m['id'])}\n"
+                )
+                outbox.enqueue(c, parse_recipients(m["notify_emails"]), subject, body, eid)
+                n += 1
+    return n

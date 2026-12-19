@@ -8,7 +8,7 @@ from psycopg_pool import ConnectionPool
 
 from .config import settings
 from .migrate import LOCK_ID, migrate
-from .security import hash_password
+from .security import hash_password, hash_token, local_probe_token
 
 log = logging.getLogger(__name__)
 
@@ -104,3 +104,8 @@ def init_schema() -> None:
             c.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
             sync_policies(c)
             seed_admin(c)
+            # The built-in probe's token follows SECRET_KEY (see security.local_probe_token).
+            c.execute(
+                "UPDATE probes SET token_hash = %s WHERE id = 1 AND token_hash IS DISTINCT FROM %s",
+                (hash_token(local_probe_token(settings.secret_key)),) * 2,
+            )

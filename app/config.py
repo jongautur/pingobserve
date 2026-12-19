@@ -65,6 +65,15 @@ class Settings:
     # Max simultaneous TCP/HTTP attempts across all monitors
     probe_concurrency = int(os.getenv("PROBE_CONCURRENCY", "200"))
 
+    # Probe process (python -m app probe). The built-in probe only needs PROBE_SERVER_URL;
+    # a remote probe also needs the PROBE_TOKEN it was given when it was registered.
+    probe_server_url = os.getenv("PROBE_SERVER_URL", "http://web:8000")
+    probe_token = os.getenv("PROBE_TOKEN", "")
+    probe_sync_seconds = float(os.getenv("PROBE_SYNC_SECONDS", "2"))
+    # Rounds kept in memory while the server can't be reached: 250,000 is about 4 hours of
+    # 1,000 monitors at one round a minute, or 2 days of 100. Roughly 1 KB of memory per round.
+    probe_buffer = int(os.getenv("PROBE_BUFFER", "250000"))
+
     @property
     def oidc_enabled(self) -> bool:
         return bool(self.oidc_issuer and self.oidc_client_id)

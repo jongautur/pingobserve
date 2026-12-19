@@ -6,42 +6,21 @@ Skipped unless TEST_DATABASE_URL points at a server where the user may create da
     TEST_DATABASE_URL=postgresql://postgres:po@127.0.0.1:55432/postgres pytest
 """
 
-import os
-import uuid
 from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from app import db, migrate, series
 
-ADMIN_URL = os.getenv("TEST_DATABASE_URL")
+from .conftest import ADMIN_URL
+
 pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="TEST_DATABASE_URL not set")
 
 
-@pytest.fixture
-def empty_db():
-    name = f"po_test_{uuid.uuid4().hex[:10]}"
-    with psycopg.connect(ADMIN_URL, autocommit=True) as c:
-        c.execute(f'CREATE DATABASE "{name}"')
-    url = make_conninfo(**{**conninfo_to_dict(ADMIN_URL), "dbname": name})
-    yield url
-    with psycopg.connect(ADMIN_URL, autocommit=True) as c:
-        c.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
-
-
-@pytest.fixture
-def ready_db(empty_db):
-    migrate.migrate(empty_db)
-    with psycopg.connect(empty_db, row_factory=dict_row) as c:
-        db.sync_policies(c)
-    return empty_db
-
-
 def test_migrate_fresh_then_noop(empty_db):
-    assert migrate.migrate(empty_db) == [1, 2]
+    assert migrate.migrate(empty_db) == [m.version for m in migrate.discover()]
     assert migrate.migrate(empty_db) == []
 
 

@@ -16,36 +16,47 @@ def parse_recipients(value: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def send_mail(to: list[str], subject: str, body: str) -> bool:
-    """Send an email. Returns True on success. Never raises."""
-    if not to:
-        return False
+class MailNotConfigured(Exception):
+    pass
+
+
+def deliver(to: list[str], subject: str, body: str) -> None:
+    """Send an email, raising on failure (the outbox records the error and retries)."""
     if not settings.smtp_enabled:
-        log.info("SMTP not configured – would have sent '%s' to %s", subject, to)
-        return False
+        raise MailNotConfigured("SMTP is not configured")
     msg = EmailMessage()
     msg["From"] = settings.smtp_from
     msg["To"] = ", ".join(to)
     msg["Subject"] = subject
     msg.set_content(body)
+    if settings.smtp_ssl:
+        server = smtplib.SMTP_SSL(
+            settings.smtp_host,
+            settings.smtp_port,
+            timeout=20,
+            context=ssl.create_default_context(),
+        )
+    else:
+        server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20)
+    with server:
+        if settings.smtp_starttls and not settings.smtp_ssl:
+            server.starttls(context=ssl.create_default_context())
+        if settings.smtp_user:
+            server.login(settings.smtp_user, settings.smtp_password)
+        server.send_message(msg)
+    log.info("Sent '%s' to %s", subject, to)
+
+
+def send_mail(to: list[str], subject: str, body: str) -> bool:
+    """Send an email right away (e.g. the settings page's test email). Returns True on success. Never raises."""
+    if not to:
+        return False
     try:
-        if settings.smtp_ssl:
-            server = smtplib.SMTP_SSL(
-                settings.smtp_host,
-                settings.smtp_port,
-                timeout=20,
-                context=ssl.create_default_context(),
-            )
-        else:
-            server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20)
-        with server:
-            if settings.smtp_starttls and not settings.smtp_ssl:
-                server.starttls(context=ssl.create_default_context())
-            if settings.smtp_user:
-                server.login(settings.smtp_user, settings.smtp_password)
-            server.send_message(msg)
-        log.info("Sent '%s' to %s", subject, to)
+        deliver(to, subject, body)
         return True
-    except Exception:  # noqa: BLE001 – alerting must never crash the worker
+    except MailNotConfigured:
+        log.info("SMTP not configured – would have sent '%s' to %s", subject, to)
+        return False
+    except Exception:  # noqa: BLE001 – callers only need to know whether it worked
         log.exception("Failed to send email '%s' to %s", subject, to)
         return False

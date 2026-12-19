@@ -38,10 +38,10 @@ fi
 previous=$(read_state .deployed)
 export PINGOBSERVE_TAG=$target
 log "deploying $target (current: ${previous:-none})"
-docker compose pull --quiet web worker
+docker compose pull --quiet web core probe
 
 ready() {
-  PINGOBSERVE_TAG=$1 docker compose up --detach --wait --wait-timeout 120 web worker
+  PINGOBSERVE_TAG=$1 docker compose up --detach --wait --wait-timeout 120 web core probe
 }
 
 fail() {

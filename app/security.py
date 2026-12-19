@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Password hashing with stdlib scrypt (no extra dependencies)."""
+"""Password hashing with stdlib scrypt (no extra dependencies), and probe tokens."""
 
 import base64
 import hashlib
@@ -38,3 +38,16 @@ def verify_password(password: str, stored: str | None) -> bool:
         return hmac.compare_digest(got, expected)
     except (ValueError, TypeError):
         return False
+
+
+# --------------------------------------------------------------------------- #
+# Probe tokens
+# --------------------------------------------------------------------------- #
+def hash_token(token: str) -> str:
+    """Tokens are long and random, so a plain SHA-256 is enough to store them (and to look them up)."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def local_probe_token(secret_key: str) -> str:
+    """Token of the probe built into this server, derived from SECRET_KEY so it needs no setup."""
+    return "po_local_" + hmac.new(secret_key.encode(), b"pingobserve-probe:1", hashlib.sha256).hexdigest()

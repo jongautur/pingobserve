@@ -6,12 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased] – 0.4.0
 
 ### Breaking
+- **The `worker` service is replaced by `core` and `probe`** (`python -m app core` / `python -m app probe`).
+  Both Compose files and `deploy/deploy.sh` are updated; a custom setup needs the same change.
 - **0.4 starts from an empty database.** A database created by 0.3 or earlier is refused at startup with a clear message;
   there is no upgrade path. Monitors have to be added again.
 - Raw rounds are now kept for 30 days by default (`RAW_RETENTION_DAYS`, was `RETENTION_DAYS` = 180).
   Longer and older graph ranges come from rollups that are kept for 2 years. `RETENTION_DAYS` still works as the old name.
 
 ### Added
+- **Separate roles: web, core and probe**, all from one image.
+  - Probes need no database: they fetch their monitors from web (ETag, so unchanged config costs a 304) and send
+    results back in batches with a token. They keep measuring and buffer results while web is unreachable.
+  - Alerts are evaluated as results arrive, in the same transaction that stores them. Rounds a probe sends twice
+    are ignored, and late rounds are stored without moving the alert state.
+  - Notifications go through an outbox table and are retried with backoff for about 8 hours.
+  - Several core processes can run; one leads through a Postgres advisory lock and a standby takes over within seconds.
 - Versioned schema migrations (`app/migrations/NNNN_name.sql`), applied at startup under a lock, one transaction each.
   A database from a newer version is refused instead of being silently used.
 - TimescaleDB rollups at 5 minutes, 1 hour and 1 day. Graphs over 7 days, 30 days and a year read these instead of

@@ -19,6 +19,7 @@ from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
 from .mailer import parse_recipients, send_mail
+from .probe_api import router as probe_router
 from .probes import PROBES, display_target, parse_status_spec, parse_target, valid_host, validate_url
 from .security import hash_password
 from .web import (
@@ -65,6 +66,7 @@ app.add_middleware(
 )
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
+app.include_router(probe_router)
 
 
 @app.exception_handler(LoginRequired)

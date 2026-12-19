@@ -6,7 +6,7 @@ Thanks for your interest! Bug reports, translations and pull requests are all we
 
 Open an issue at https://github.com/jongautur/pingobserve/issues. For bugs, include:
 - what you did, what you expected, and what happened instead
-- relevant lines from `docker compose logs web worker`
+- relevant lines from `docker compose logs web core probe`
 - your version (shown in the page footer)
 
 **Security problems:** don't open a public issue. See [SECURITY.md](SECURITY.md).
@@ -20,7 +20,7 @@ cp .env.example .env
 docker compose up -d --build        # UI on http://localhost:8000, test inbox on http://localhost:8025
 ```
 
-After changing Python code or templates, run `docker compose up -d --build web worker`.
+After changing Python code or templates, run `docker compose up -d --build web core probe`.
 
 To work on SSO, start the dev Keycloak too; see [`dev/keycloak/README.md`](dev/keycloak/README.md).
 
@@ -41,18 +41,26 @@ CI runs the same checks on every pull request.
 
 | Path | What lives there |
 |---|---|
+| `app/__main__.py` | Starts a role: `python -m app web`, `core` or `probe` |
 | `app/main.py` | Web routes (UI pages + JSON graph API) |
 | `app/auth.py` | Local login, OIDC, password change |
-| `app/worker.py` | Background scheduler: probes, alert state machine, summary emails |
-| `app/probes.py` | fping wrapper and statistics |
-| `app/db.py` | Database schema (created automatically on startup) |
+| `app/probe_api.py` | API the probes use: config (with ETag) and results |
+| `app/alerts.py` | Storing rounds, alert state machine, notification texts, quick-watch summaries |
+| `app/outbox.py` | Notification queue and delivery with retries |
+| `app/core.py` | Core process: leader election, delivery, summaries, housekeeping |
+| `app/probe_agent.py` | Probe process: config sync, scheduling, buffered sending |
+| `app/probes.py` | fping, TCP and HTTP probes, and statistics |
+| `app/series.py` | Graph data from raw rounds or rollups |
+| `app/db.py`, `app/migrate.py`, `app/migrations/` | Connection pool, numbered SQL migrations, storage policies |
 | `app/i18n.py`, `app/locales/` | Translations |
 | `app/templates/` | Jinja2 HTML templates |
 | `app/static/` | CSS, small JS files, and vendored libraries (`vendor/`) |
 
 Design principles:
 - **Server-rendered HTML first.** Use htmx or a small script for interactivity, and don't add a JS build step.
-- **No restarts needed.** Anything a user can configure in the UI is read from the database by the worker.
+- **No restarts needed.** Anything a user can configure in the UI reaches the probes through the config API within seconds.
+- **Never edit a released migration.** Change the schema with a new `app/migrations/NNNN_name.sql`.
+- **Probes stay dumb.** They measure and send; storing, evaluating and alerting happen on the server.
 - **Few dependencies.** Think twice before adding a new package.
 
 ## Pull requests
