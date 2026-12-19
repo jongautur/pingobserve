@@ -82,3 +82,53 @@ def test_service_rules(app_db):
         assert len(exc.value.errors) == 3
     actions = [r["action"] for r in q("SELECT action FROM audit_log ORDER BY id")]
     assert actions == ["create", "new_push_url", "create"]  # quick watch and push URLs are audited too
+
+
+def test_other_services(app_db):
+    from app.services import Forbidden, channels, maintenance, probes, share_links, status_pages, users
+
+    with db.conn() as c:
+        # channels: the webhook secret is kept when left empty, and never shown
+        ch = channels.create(c, ADMIN, {"name": "Hook", "kind": "webhook", "url": "https://h.example/x",
+                                        "secret": "s3cret", "enabled": True})  # fmt: skip
+        ch = channels.update(c, ADMIN, ch["id"], {"name": "Hook", "kind": "webhook", "url": "https://h.example/y"})
+        assert ch["config"]["secret"] == "s3cret"
+        assert channels.public(ch)["config"] == {"url": "https://h.example/y", "has_secret": True}
+        with pytest.raises(Invalid):
+            channels.create(c, ADMIN, {"name": "Hook", "kind": "slack", "url": "https://h.example/z"})
+
+        # maintenance from plain values, with an ISO time
+        w = maintenance.create(c, ADMIN, {"reason": "Upgrade", "scope": "all", "starts_at": "2030-01-01T02:00:00Z",
+                                          "ends_at": "2030-01-01T04:00:00Z"})  # fmt: skip
+        assert maintenance.end(c, ADMIN, w["id"])["ends_at"] < w["ends_at"]
+
+        # status pages and incidents
+        entries = status_pages.clean_entries([{"tag": "Core", "public_name": "Core"}])
+        page = status_pages.create_page(
+            c, ADMIN, status_pages.clean_page({"slug": "svc", "title": "Services"}), entries
+        )
+        assert status_pages.entries_of(c, page["id"])[0]["tag"] == "core"
+        with pytest.raises(Invalid):  # slug taken
+            status_pages.create_page(c, ADMIN, status_pages.clean_page({"slug": "svc", "title": "x"}), [])
+        i = status_pages.open_incident(c, ADMIN, page["id"], "Slow", "Looking into it")
+        assert status_pages.update_incident(c, ADMIN, page["id"], i["id"], "resolved", "Fixed")["resolved_at"]
+
+        # probes: the built-in one is protected; secrets come back once
+        p, secret = probes.create(c, ADMIN, {"name": "akureyri"})
+        assert secret["token"].startswith("po_") and "token_hash" not in probes.public(p)
+        with pytest.raises(Invalid):
+            probes.delete(c, ADMIN, 1)
+
+        # share links
+        m, _ = svc.create(c, ADMIN, svc.defaults(name="r", host="192.0.2.1"))
+        url = share_links.create(c, ADMIN, m["id"], "24h", 7)
+        assert "/s/ps_" in url and len(share_links.list_for(c, m["id"])) == 1
+        share_links.revoke(c, ADMIN, m["id"], share_links.list_for(c, m["id"])[0]["id"])
+        assert share_links.list_for(c, m["id"]) == []
+
+        # users: an admin can't lock themselves out
+        u, temp = users.create(c, ADMIN, "ops", "ops@example.com")
+        assert temp and users.set_admin(c, ADMIN, u["id"], True)["is_admin"]
+        for f in (users.set_admin, users.set_disabled, users.delete):
+            with pytest.raises(Forbidden):
+                f(c, ADMIN, 1)

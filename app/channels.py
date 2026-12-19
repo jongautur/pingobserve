@@ -11,27 +11,21 @@ import hashlib
 import hmac
 import json
 import logging
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from psycopg.types.json import Jsonb
 
-from . import __version__, audit, db, mailer
-from .i18n import N_, _
+from . import __version__, db, mailer
+from .i18n import _
 from .mailer import parse_recipients
-from .monitor_form import parse_tags
+from .services import Invalid, NotFound, ServiceError
+from .services import channels as service
 from .web import admin_user, flash, render
 
 log = logging.getLogger(__name__)
+KINDS = service.KINDS
 
-KINDS = {
-    "email": N_("Email list"),
-    "webhook": N_("Webhook (JSON)"),
-    "slack": N_("Slack"),
-    "teams": N_("Microsoft Teams"),
-}
 TIMEOUT = 10
 
 
@@ -114,41 +108,6 @@ SENDERS = {"email": send_email, "webhook": send_webhook, "slack": send_slack, "t
 router = APIRouter(prefix="/settings/channels")
 
 
-def _valid_url(url: str) -> bool:
-    p = urlparse(url)
-    return p.scheme in ("http", "https") and bool(p.hostname)
-
-
-def parse_form(form) -> tuple[dict, list[str]]:
-    kind = form.get("kind") or ""
-    d = {
-        "name": (form.get("name") or "").strip(),
-        "kind": kind,
-        "enabled": form.get("enabled") == "on",
-        "all_monitors": form.get("all_monitors") == "on",
-        "tags": parse_tags(form.get("tags") or ""),
-        "config": {},
-    }
-    errors = []
-    if not d["name"]:
-        errors.append(_("Give the channel a name."))
-    if kind not in KINDS:
-        errors.append(_("Unknown channel type."))
-    elif kind == "email":
-        recipients = parse_recipients(form.get("recipients") or "")
-        if not recipients or any("@" not in a for a in recipients):
-            errors.append(_("List one or more email addresses."))
-        d["config"] = {"recipients": ", ".join(recipients)}
-    else:
-        url = (form.get("url") or "").strip()
-        if not _valid_url(url):
-            errors.append(_("The webhook URL must start with http:// or https://."))
-        d["config"] = {"url": url}
-        if kind == "webhook" and (form.get("secret") or "").strip():
-            d["config"]["secret"] = form.get("secret").strip()
-    return d, errors
-
-
 def _get(cid: int) -> dict:
     with db.conn() as c:
         ch = c.execute("SELECT * FROM channels WHERE id = %s", (cid,)).fetchone()
@@ -175,24 +134,29 @@ def channel_new(request: Request, user: dict = Depends(admin_user)):
 
 @router.post("/new")
 async def channel_create(request: Request, user: dict = Depends(admin_user)):
-    d, errors = parse_form(await request.form())
-    if not errors:
+    form = await request.form()
+    try:
         with db.conn() as c:
-            if c.execute("SELECT 1 FROM channels WHERE name = %s", (d["name"],)).fetchone():
-                errors.append(_("A channel with that name already exists."))
-            else:
-                c.execute(
-                    """INSERT INTO channels (name, kind, config, enabled, all_monitors, tags)
-                       VALUES (%(name)s, %(kind)s, %(config)s, %(enabled)s, %(all_monitors)s, %(tags)s)""",
-                    d | {"config": Jsonb(d["config"])},
-                )
-    if errors:
-        for e in errors:
-            flash(request, e, "error")
+            ch = service.create(c, user, form)
+    except Invalid as exc:
+        _flash(request, exc)
+        d = service.parse_form(form)[0]
         return render(request, "channel_form.html", user, ch=d, kinds=KINDS, is_new=True, status_code=400)
-    audit.log(user, "create", "channel", None, d["name"])
-    flash(request, _("Channel '{name}' created.", name=d["name"]), "success")
+    flash(request, _("Channel '{name}' created.", name=ch["name"]), "success")
     return RedirectResponse("/settings/channels", status_code=303)
+
+
+def _flash(request: Request, exc: ServiceError) -> None:
+    for e in exc.errors:
+        flash(request, e, "error")
+
+
+def _get(cid: int) -> dict:
+    try:
+        with db.conn() as c:
+            return service.get(c, cid)
+    except NotFound:
+        raise HTTPException(404, "Channel not found") from None
 
 
 @router.get("/{cid}")
@@ -202,57 +166,39 @@ def channel_edit(request: Request, cid: int, user: dict = Depends(admin_user)):
 
 @router.post("/{cid}")
 async def channel_update(request: Request, cid: int, user: dict = Depends(admin_user)):
-    old = _get(cid)
+    _get(cid)
     form = await request.form()
-    d, errors = parse_form(form)
-    # An empty secret field keeps the stored secret, so editing doesn't need it typed again.
-    if d["kind"] == "webhook" and not (form.get("secret") or "").strip() and old["config"].get("secret"):
-        d["config"]["secret"] = old["config"]["secret"]
-    if errors:
-        for e in errors:
-            flash(request, e, "error")
+    try:
+        with db.conn() as c:
+            ch = service.update(c, user, cid, form)
+    except Invalid as exc:
+        _flash(request, exc)
+        d = service.parse_form(form)[0]
         return render(
             request, "channel_form.html", user, ch=d | {"id": cid}, kinds=KINDS, is_new=False, status_code=400
         )
-    with db.conn() as c:
-        c.execute(
-            """UPDATE channels SET name=%(name)s, kind=%(kind)s, config=%(config)s, enabled=%(enabled)s,
-                      all_monitors=%(all_monitors)s, tags=%(tags)s WHERE id=%(id)s""",
-            d | {"config": Jsonb(d["config"]), "id": cid},
-        )
-    audit.log(user, "update", "channel", cid, d["name"])
-    flash(request, _("Channel '{name}' saved.", name=d["name"]), "success")
+    flash(request, _("Channel '{name}' saved.", name=ch["name"]), "success")
     return RedirectResponse("/settings/channels", status_code=303)
 
 
 @router.post("/{cid}/delete")
 def channel_delete(request: Request, cid: int, user: dict = Depends(admin_user)):
-    with db.conn() as c:
-        row = c.execute("DELETE FROM channels WHERE id = %s RETURNING name", (cid,)).fetchone()
-    if row:
-        audit.log(user, "delete", "channel", cid, row["name"])
-        flash(request, _("Deleted '{name}'.", name=row["name"]), "success")
+    try:
+        with db.conn() as c:
+            ch = service.delete(c, user, cid)
+        flash(request, _("Deleted '{name}'.", name=ch["name"]), "success")
+    except NotFound:
+        pass
     return RedirectResponse("/settings/channels", status_code=303)
 
 
 @router.post("/{cid}/test")
 def channel_test(request: Request, cid: int, user: dict = Depends(admin_user)):
-    ch = _get(cid)
-    subject = _("[Ping Observe] Test message")
-    body = _("If you can read this, the channel '{name}' works.", name=ch["name"])
-    row = {
-        "subject": subject,
-        "body": body,
-        "recipients": [],
-        "config": ch["config"],
-        "payload": {"event": "test", "subject": subject, "body": body},
-    }
+    _get(cid)
     try:
-        SENDERS[ch["kind"]](row)
-    except mailer.MailNotConfigured:
-        flash(request, _("SMTP isn't configured, so email can't be sent."), "error")
-    except Exception as e:  # noqa: BLE001 – show the admin what went wrong
-        flash(request, _("Sending failed: {error}", error=f"{type(e).__name__}: {e}"[:300]), "error")
-    else:
+        with db.conn() as c:
+            ch = service.send_test(c, user, cid)
         flash(request, _("Test message sent to '{name}'.", name=ch["name"]), "success")
+    except ServiceError as exc:
+        _flash(request, exc)
     return RedirectResponse("/settings/channels", status_code=303)

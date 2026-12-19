@@ -2,7 +2,6 @@
 """Web application: UI + small JSON API for graphs."""
 
 import logging
-import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,9 +37,9 @@ from .monitor_form import DEFAULTS, parse_local_dt, parse_monitor_form
 from .monitor_types import DEFAULT_ATTEMPTS, TYPES
 from .probe_api import router as probe_router
 from .probes import DNS_TYPES, display_target
-from .security import hash_password
 from .services import Invalid, NotFound, ServiceError
 from .services import monitors as monitor_service
+from .services import users as user_service
 from .web import (
     THEMES,
     LoginRequired,
@@ -543,27 +542,19 @@ def users_page(request: Request, user: dict = Depends(admin_user)):
 @app.post("/users")
 async def users_create(request: Request, user: dict = Depends(admin_user)):
     form = await request.form()
-    username = (form.get("username") or "").strip()
-    email = (form.get("email") or "").strip()
-    if not username:
-        flash(request, _("Username is required."), "error")
+    try:
+        with db.conn() as c:
+            u, temp = user_service.create(
+                c, user, form.get("username"), form.get("email"), form.get("is_admin") == "on"
+            )
+    except ServiceError as exc:
+        _flash_errors(request, exc)
         return RedirectResponse("/users", status_code=303)
-    temp = secrets.token_urlsafe(9)
-    with db.conn() as c:
-        if c.execute("SELECT 1 FROM users WHERE username = %s", (username,)).fetchone():
-            flash(request, _("User '{username}' already exists.", username=username), "error")
-            return RedirectResponse("/users", status_code=303)
-        c.execute(
-            """INSERT INTO users (username, email, password_hash, is_admin, must_change_password)
-               VALUES (%s, %s, %s, %s, TRUE)""",
-            (username, email, hash_password(temp), form.get("is_admin") == "on"),
-        )
-        audit.record(c, user, "create", "user", None, username, {"admin": form.get("is_admin") == "on"})
     flash(
         request,
         _(
             "Created '{username}'. Temporary password: {password} (must be changed at first login).",
-            username=username,
+            username=u["username"],
             password=temp,
         ),
         "success",
@@ -573,66 +564,57 @@ async def users_create(request: Request, user: dict = Depends(admin_user)):
 
 @app.post("/users/{uid}/admin")
 def users_toggle_admin(request: Request, uid: int, user: dict = Depends(admin_user)):
-    if uid == user["id"]:
-        flash(request, _("You can't remove your own admin rights."), "error")
-    else:
+    try:
         with db.conn() as c:
-            row = c.execute("UPDATE users SET is_admin = NOT is_admin WHERE id = %s RETURNING username, is_admin",
-                            (uid,)).fetchone()  # fmt: skip
-            if row:
-                audit.record(c, user, "grant_admin" if row["is_admin"] else "revoke_admin", "user", uid,
-                             row["username"])  # fmt: skip
+            user_service.set_admin(c, user, uid)
+    except ServiceError as exc:
+        if not isinstance(exc, NotFound):
+            _flash_errors(request, exc)
     return RedirectResponse("/users", status_code=303)
 
 
 @app.post("/users/{uid}/disable")
 def users_toggle_disabled(request: Request, uid: int, user: dict = Depends(admin_user)):
-    if uid == user["id"]:
-        flash(request, _("You can't disable yourself."), "error")
+    try:
+        with db.conn() as c:
+            u = user_service.set_disabled(c, user, uid)
+    except ServiceError as exc:
+        if not isinstance(exc, NotFound):
+            _flash_errors(request, exc)
         return RedirectResponse("/users", status_code=303)
-    with db.conn() as c:
-        row = c.execute(
-            "UPDATE users SET disabled = NOT disabled WHERE id = %s RETURNING username, disabled", (uid,)
-        ).fetchone()
-        if row:
-            audit.record(c, user, "disable" if row["disabled"] else "enable", "user", uid, row["username"])
-    if row and row["disabled"]:
-        flash(request, _("'{username}' is disabled and has been logged out.", username=row["username"]), "success")
-    elif row:
-        flash(request, _("'{username}' is enabled again.", username=row["username"]), "success")
+    if u["disabled"]:
+        flash(request, _("'{username}' is disabled and has been logged out.", username=u["username"]), "success")
+    else:
+        flash(request, _("'{username}' is enabled again.", username=u["username"]), "success")
     return RedirectResponse("/users", status_code=303)
 
 
 @app.post("/users/{uid}/reset")
 def users_reset(request: Request, uid: int, user: dict = Depends(admin_user)):
-    temp = secrets.token_urlsafe(9)
-    with db.conn() as c:
-        row = c.execute(
-            """UPDATE users SET password_hash = %s, must_change_password = TRUE
-               WHERE id = %s AND auth_source = 'local' RETURNING username""",
-            (hash_password(temp), uid),
-        ).fetchone()
-        if row:
-            audit.record(c, user, "reset_password", "user", uid, row["username"])
-    if row:
-        flash(
-            request,
-            _("New temporary password for '{username}': {password}", username=row["username"], password=temp),
-            "success",
-        )
+    try:
+        with db.conn() as c:
+            u, temp = user_service.reset_password(c, user, uid)
+    except ServiceError as exc:
+        if not isinstance(exc, NotFound):
+            _flash_errors(request, exc)
+        return RedirectResponse("/users", status_code=303)
+    flash(
+        request,
+        _("New temporary password for '{username}': {password}", username=u["username"], password=temp),
+        "success",
+    )
     return RedirectResponse("/users", status_code=303)
 
 
 @app.post("/users/{uid}/delete")
 def users_delete(request: Request, uid: int, user: dict = Depends(admin_user)):
-    if uid == user["id"]:
-        flash(request, _("You can't delete yourself."), "error")
-    else:
+    try:
         with db.conn() as c:
-            row = c.execute("DELETE FROM users WHERE id = %s RETURNING username", (uid,)).fetchone()
-            if row:
-                audit.record(c, user, "delete", "user", uid, row["username"])
+            user_service.delete(c, user, uid)
         flash(request, _("User deleted."), "success")
+    except ServiceError as exc:
+        if not isinstance(exc, NotFound):
+            _flash_errors(request, exc)
     return RedirectResponse("/users", status_code=303)
 
 

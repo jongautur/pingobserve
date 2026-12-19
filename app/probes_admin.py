@@ -14,11 +14,11 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, db, outbox
+from . import db, outbox
 from .config import settings
 from .i18n import N_, _
-from .probes import valid_host
-from .security import hash_token
+from .services import Invalid, NotFound, ServiceError
+from .services import probes as service
 from .web import admin_user, flash, render
 
 log = logging.getLogger(__name__)
@@ -81,21 +81,6 @@ def check_offline(c, now: datetime | None = None) -> int:
     return changed
 
 
-def _parse(form) -> tuple[dict, list[str]]:
-    d = {
-        "name": (form.get("name") or "").strip(),
-        "description": (form.get("description") or "").strip(),
-        "pull_url": (form.get("pull_url") or "").strip().rstrip("/"),
-        "enabled": form.get("enabled") == "on",
-    }
-    errors = []
-    if not d["name"] or len(d["name"]) > NAME_MAX or not valid_host(d["name"].replace(" ", "-")):
-        errors.append(_("Give the probe a short name, e.g. rvk-1 or akureyri."))
-    if d["pull_url"] and not d["pull_url"].startswith(("https://", "http://")):
-        errors.append(_("The pull URL must start with https:// or http://."))
-    return d, errors
-
-
 @router.get("/settings/probes")
 def probes_page(request: Request, user: dict = Depends(admin_user)):
     with db.conn() as c:
@@ -111,90 +96,61 @@ def _show_once(request: Request, name: str, token: str, pull_secret: str | None)
 
 @router.post("/settings/probes")
 async def probe_create(request: Request, user: dict = Depends(admin_user)):
-    d, errors = _parse(await request.form())
-    with db.conn() as c:
-        if not errors and c.execute("SELECT 1 FROM probes WHERE lower(name) = lower(%s)", (d["name"],)).fetchone():
-            errors.append(_("A probe with that name exists."))
-        if errors:
-            for e in errors:
-                flash(request, e, "error")
-            return RedirectResponse("/settings/probes", status_code=303)
-        token = new_token()
-        pull_secret = secrets.token_urlsafe(32) if d["pull_url"] else None
-        c.execute(
-            """INSERT INTO probes (name, description, kind, token_hash, pull_url, pull_secret, enabled)
-               VALUES (%s, %s, 'remote', %s, %s, %s, TRUE)""",
-            (d["name"], d["description"], hash_token(token), d["pull_url"], pull_secret),
-        )
-    _show_once(request, d["name"], token, pull_secret)
-    audit.log(user, "create", "probe", None, d["name"])
-    flash(request, _("Probe '{name}' added. Start it with the settings below.", name=d["name"]), "success")
+    try:
+        with db.conn() as c:
+            p, secret = service.create(c, user, await request.form())
+    except Invalid as exc:
+        _flash(request, exc)
+        return RedirectResponse("/settings/probes", status_code=303)
+    _show_once(request, p["name"], secret["token"], secret["pull_secret"])
+    flash(request, _("Probe '{name}' added. Start it with the settings below.", name=p["name"]), "success")
     return RedirectResponse("/settings/probes", status_code=303)
 
 
-def _get(c, pid: int) -> dict:
-    p = c.execute("SELECT * FROM probes WHERE id = %s", (pid,)).fetchone()
-    if p is None:
-        raise HTTPException(404, "No such probe")
-    return p
+def _flash(request: Request, exc: ServiceError) -> None:
+    for e in exc.errors:
+        flash(request, e, "error")
 
 
 @router.post("/settings/probes/{pid}")
 async def probe_update(request: Request, pid: int, user: dict = Depends(admin_user)):
-    d, errors = _parse(await request.form())
-    with db.conn() as c:
-        p = _get(c, pid)
-        if pid == 1:  # the built-in probe: only the description can change
-            d |= {"name": p["name"], "pull_url": "", "enabled": True}
-            errors = []
-        if errors:
-            for e in errors:
-                flash(request, e, "error")
-            return RedirectResponse("/settings/probes", status_code=303)
-        pull_secret = p["pull_secret"] or (secrets.token_urlsafe(32) if d["pull_url"] else None)
-        c.execute(
-            """UPDATE probes SET name=%s, description=%s, pull_url=%s, pull_secret=%s, enabled=%s, pull_revision=0
-               WHERE id=%s""",
-            (d["name"], d["description"], d["pull_url"], pull_secret if d["pull_url"] else None, d["enabled"], pid),
-        )
-    if d["pull_url"] and not p["pull_secret"]:
-        _show_once(request, d["name"], "", pull_secret)
-    audit.log(user, "update", "probe", pid, d["name"])
+    form = await request.form()
+    try:
+        with db.conn() as c:
+            p, pull_secret = service.update(c, user, pid, form)
+    except NotFound:
+        raise HTTPException(404, "No such probe") from None
+    except Invalid as exc:
+        _flash(request, exc)
+        return RedirectResponse("/settings/probes", status_code=303)
+    if pull_secret:
+        _show_once(request, p["name"], "", pull_secret)
     flash(request, _("Saved."), "success")
     return RedirectResponse("/settings/probes", status_code=303)
 
 
 @router.post("/settings/probes/{pid}/token")
 def probe_new_token(request: Request, pid: int, user: dict = Depends(admin_user)):
-    if pid == 1:
-        raise HTTPException(400, "The built-in probe's token follows SECRET_KEY")
-    token = new_token()
-    with db.conn() as c:
-        p = _get(c, pid)
-        pull_secret = secrets.token_urlsafe(32) if p["pull_url"] else None
-        c.execute("UPDATE probes SET token_hash = %s, pull_secret = %s, pull_revision = 0 WHERE id = %s",
-                  (hash_token(token), pull_secret, pid))  # fmt: skip
-    _show_once(request, p["name"], token, pull_secret)
-    audit.log(user, "new_token", "probe", pid, p["name"])
+    try:
+        with db.conn() as c:
+            p, secret = service.new_token(c, user, pid)
+    except NotFound:
+        raise HTTPException(404, "No such probe") from None
+    except Invalid as exc:
+        raise HTTPException(400, exc.message) from None
+    _show_once(request, p["name"], secret["token"], secret["pull_secret"])
     flash(request, _("New token made; the old one stopped working."), "success")
     return RedirectResponse("/settings/probes", status_code=303)
 
 
 @router.post("/settings/probes/{pid}/delete")
 def probe_delete(request: Request, pid: int, user: dict = Depends(admin_user)):
-    if pid == 1:
-        raise HTTPException(400, "The built-in probe can't be deleted")
-    with db.conn() as c:
-        with c.transaction():
-            p = _get(c, pid)
-            # Monitors measured only from here fall back to the built-in probe.
-            c.execute(
-                """UPDATE monitors SET probe_ids = CASE WHEN probe_ids = ARRAY[%s]::smallint[] THEN '{1}'
-                                                   ELSE array_remove(probe_ids, %s::smallint) END
-                   WHERE %s = ANY(probe_ids)""",
-                (pid, pid, pid),
-            )
-            c.execute("DELETE FROM probes WHERE id = %s", (pid,))
-    audit.log(user, "delete", "probe", pid, p["name"])
+    try:
+        with db.conn() as c:
+            p = service.delete(c, user, pid)
+    except NotFound:
+        raise HTTPException(404, "No such probe") from None
+    except Invalid as exc:
+        raise HTTPException(400, exc.message) from None
     flash(request, _("Deleted '{name}'. Its measurements are kept.", name=p["name"]), "success")
     return RedirectResponse("/settings/probes", status_code=303)

@@ -635,5 +635,18 @@
   "Your own settings. They are saved on your account and follow you to every browser.": "Þínar eigin stillingar. Þær vistast á aðganginum þínum og fylgja þér í alla vafra.",
   "No such monitor.": "Vöktunin er ekki til.",
   "Only a monitor in alert can be acknowledged.": "Aðeins er hægt að staðfesta vöktun sem er í viðvörun.",
-  "Only push monitors have a push URL.": "Aðeins push-vaktanir hafa push-slóð."
+  "Only push monitors have a push URL.": "Aðeins push-vaktanir hafa push-slóð.",
+  "A link can last 1, 7, 30 or 90 days.": "Hlekkur getur gilt í 1, 7, 30 eða 90 daga.",
+  "Enter a valid email address.": "Sláðu inn gilt netfang.",
+  "No such channel.": "Rásin er ekki til.",
+  "No such incident.": "Atvikið er ekki til.",
+  "No such maintenance window.": "Viðhaldið er ekki til.",
+  "No such probe.": "Mælistöðin er ekki til.",
+  "No such share link.": "Deilihlekkurinn er ekki til.",
+  "No such status page.": "Stöðusíðan er ekki til.",
+  "No such user.": "Notandinn er ekki til.",
+  "The built-in probe can't be deleted.": "Ekki er hægt að eyða innbyggðu mælistöðinni.",
+  "The built-in probe's token follows SECRET_KEY.": "Tóki innbyggðu mælistöðvarinnar fylgir SECRET_KEY.",
+  "This user logs in with single sign-on and has no password here.": "Þessi notandi skráir sig inn með einskráningu (SSO) og hefur ekkert lykilorð hér.",
+  "Unknown period: use window, 24h, 7d or live.": "Óþekkt tímabil: notaðu window, 24h, 7d eða live."
 }
