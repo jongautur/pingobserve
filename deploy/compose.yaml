@@ -45,7 +45,7 @@ services:
     cap_add: ["NET_RAW"]
 
   db:
-    image: timescale/timescaledb:latest-pg17
+    image: timescale/timescaledb:2.32.3-pg17
     restart: unless-stopped
     environment:
       POSTGRES_USER: pingobserve

@@ -7,7 +7,7 @@ How the code is laid out, and the few rules that keep the web interface consiste
 The tests need PostgreSQL with TimescaleDB. Start a throwaway one and point `TEST_DATABASE_URL` at it:
 
 ```sh
-docker run -d --rm --name po-testdb -e POSTGRES_PASSWORD=ci -p 127.0.0.1:55433:5432 timescale/timescaledb:latest-pg17
+docker run -d --rm --name po-testdb -e POSTGRES_PASSWORD=ci -p 127.0.0.1:55433:5432 timescale/timescaledb:2.32.3-pg17
 pip install -r requirements.txt -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://postgres:ci@127.0.0.1:55433/postgres pytest -q
 ruff check . && ruff format --check .

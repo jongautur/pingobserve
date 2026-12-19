@@ -29,7 +29,7 @@ from . import (
 from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
-from .csrf import CrossSiteProtection
+from .csrf import BodyLimit, CrossSiteProtection
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
 from .importer import router as import_router
 from .mailer import parse_recipients, send_mail
@@ -62,6 +62,10 @@ async def lifespan(app: FastAPI):
     db.init_pool()
     db.init_schema()
     if settings.secret_key == INSECURE_DEFAULT_SECRET:
+        if settings.base_url.startswith("https://"):
+            raise SystemExit(
+                "SECRET_KEY is not set: anyone could forge a login. Set it in .env (openssl rand -hex 32)."
+            )
         log.warning("SECRET_KEY is not set – sessions are insecure. Set it in .env!")
     yield
 
@@ -85,6 +89,7 @@ app.add_middleware(
     max_age=60 * 60 * 12,
 )
 app.add_middleware(CrossSiteProtection)
+app.add_middleware(BodyLimit, max_bytes=settings.max_body_mb * 1024 * 1024)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
 app.include_router(probe_router)
