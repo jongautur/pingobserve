@@ -148,7 +148,11 @@ class UserChange(BaseModel):
 @router.get("/users", summary="List users (admin)", tags=["users"])
 def list_users(tok: dict = Depends(admin)) -> list[dict[str, Any]]:
     with db.conn() as c:
-        return [user_service.public(u) for u in c.execute("SELECT * FROM users ORDER BY username").fetchall()]
+        rows = c.execute(
+            """SELECT u.*, (SELECT count(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys
+               FROM users u ORDER BY username"""
+        ).fetchall()
+        return [user_service.public(u) for u in rows]
 
 
 @router.post("/users", status_code=201, summary="Create a local user (admin)", tags=["users"])
@@ -177,6 +181,13 @@ def reset_password(uid: int, tok: dict = Depends(admin)) -> dict[str, Any]:
     with db.conn() as c:
         u, temp = user_service.reset_password(c, tok, uid)
     return user_service.public(u) | {"temporary_password": temp}
+
+
+@router.post("/users/{uid}/two-factor/reset", summary="Turn off a user's two-factor login (admin)", tags=["users"])
+def reset_two_factor(uid: int, tok: dict = Depends(admin)) -> dict[str, Any]:
+    """For a user who lost their phone and recovery codes; the password alone logs in again."""
+    with db.conn() as c:
+        return user_service.public(user_service.reset_two_factor(c, tok, uid))
 
 
 @router.delete("/users/{uid}", status_code=204, summary="Delete a user (admin)", tags=["users"])

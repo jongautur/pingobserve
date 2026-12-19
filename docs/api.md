@@ -124,6 +124,7 @@ User accounts (admin).
 | `POST /users` | Create a local user (admin) | admin |
 | `PATCH /users/{uid}` | Grant or revoke admin, disable or enable (admin) | admin |
 | `POST /users/{uid}/reset-password` | New temporary password (admin) | admin |
+| `POST /users/{uid}/two-factor/reset` | Turn off a user's two-factor login (admin) | admin |
 | `DELETE /users/{uid}` | Delete a user (admin) | admin |
 
 ### Audit

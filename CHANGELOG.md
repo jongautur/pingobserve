@@ -11,10 +11,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and incidents, and for admin tokens probes, channels, users and the audit log. Lists take `limit` and
   `offset` and return the total in `X-Total-Count`; the monitor list has the same filters as the web page
   (`tag`, `state`, `q`). See docs/api.md, whose endpoint list is now generated from the OpenAPI description.
+- **Two-factor login** for local users, on the new **Account → Security** page: an authenticator app (with a QR
+  code) and passkeys, which can also log in without a password. Ten one-time recovery codes come with the first
+  one. `REQUIRE_TWO_FACTOR=true` makes it mandatory; admins can turn it off for a user who lost their phone.
+- **Login rate limiting**: 5 failures per username or 20 per address within an hour lock logins for 1 minute,
+  then 2, 4 … up to an hour. Lockouts are in the audit log.
+- **Sessions**: "Log out everywhere else"; a password change or reset ends the other sessions; optional
+  `SESSION_IDLE_MINUTES`.
+- **Internal addresses**: link-local addresses (cloud metadata) are never reached by HTTP, TCP, TLS or DNS checks
+  or webhooks; `BLOCK_PRIVATE_TARGETS=true` also refuses private and loopback addresses.
+- README section for AI agents, pointing to AI-Setup.md; AI-Setup.md explains every new setting.
 - **Admin scope for API tokens**, for channels, probes, users, status pages and the audit log. An admin token
   acts as admin only while the person who made it is an admin.
 
 ### Changed
+- **Safer defaults** (from an outside security review): no more admin/admin, since an empty
+  `DEFAULT_ADMIN_PASSWORD` means a random password printed once in the log; with an `https://` `BASE_URL` the
+  web role refuses to start without `SECRET_KEY`, and `SECURE_COOKIES` defaults to on; requests over
+  `MAX_BODY_MB` (10) get 413; the probe's buffer files are readable by its user only.
+- TimescaleDB is pinned to `2.32.3-pg17` (what `latest-pg17` is today); Dependabot watches pip, Docker images and
+  GitHub Actions.
+- New dependencies: `webauthn` (passkeys) and `segno` (QR codes). Database migration 0008.
 - **One set of rules for web and API** (`app/services/`). Through the API, creating and changing a monitor now
   saves its channels and returns a push monitor's URL, changing its target resets its state, and deleting it
   also removes its MTR hops, as the web form always did.

@@ -2,12 +2,13 @@
 """Login: local username/password + OIDC (any standard provider)."""
 
 import logging
+import time
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import RedirectResponse
 
-from . import db
+from . import audit, db, login_security
 from .config import settings
 from .i18n import LANGUAGES, _, set_language
 from .security import hash_password, verify_password
@@ -47,15 +48,37 @@ def _login(request: Request, user_id: int) -> None:
     nxt = request.session.get("next")
     request.session.clear()  # avoid session fixation
     request.session["uid"] = user_id
+    request.session["seen"] = int(time.time())
     if nxt:
         request.session["next"] = nxt
     with db.conn() as c:
         prefs = c.execute(
-            "UPDATE users SET last_login = now() WHERE id = %s RETURNING language, theme", (user_id,)
+            """UPDATE users SET last_login = now() WHERE id = %s
+               RETURNING username, language, theme, session_epoch""",
+            (user_id,),
         ).fetchone()
+        login_security.clear_failures(c, prefs["username"])
+    request.session["epoch"] = prefs["session_epoch"]
     for key, value in (("lang", prefs["language"]), ("theme", prefs["theme"])):
         if value:
             request.session[key] = value  # the account's choice, in every browser
+
+
+def client_ip(request: Request) -> str:
+    """The client's address (uvicorn takes it from X-Forwarded-For behind the proxy)."""
+    return request.client.host if request.client else ""
+
+
+def _locked(request: Request, c, username: str, template: str = "login.html", **ctx):
+    """A refusal page if this name or address is locked out, else None."""
+    wait = login_security.locked_for(c, username, client_ip(request))
+    if not wait:
+        return None
+    flash(request, _("Too many failed attempts. Try again in {n} minute(s).", n=max(1, round(wait / 60))), "error")
+    return render(request, template, status_code=429, **ctx)
+
+
+PENDING_SECONDS = 300  # time to enter the second factor after the password
 
 
 @router.get("/login")
@@ -70,17 +93,72 @@ def login_submit(request: Request, username: str = Form(...), password: str = Fo
     if not settings.local_login_enabled:
         flash(request, _("Local login is disabled – use SSO."), "error")
         return RedirectResponse("/login", status_code=303)
+    username = username.strip()
     with db.conn() as c:
-        user = c.execute(
-            "SELECT * FROM users WHERE username = %s AND auth_source = 'local'", (username.strip(),)
-        ).fetchone()
-    if not user or not verify_password(password, user["password_hash"]):
-        flash(request, _("Wrong username or password."), "error")
-        return render(request, "login.html", status_code=401)
-    if user["disabled"]:
-        flash(request, _("Your account is disabled. Contact an administrator."), "error")
-        return render(request, "login.html", status_code=403)
+        if refusal := _locked(request, c, username):
+            return refusal
+        user = c.execute("SELECT * FROM users WHERE username = %s AND auth_source = 'local'", (username,)).fetchone()
+        if not user or not verify_password(password, user["password_hash"]):
+            login_security.record_failure(c, username, client_ip(request))
+            flash(request, _("Wrong username or password."), "error")
+            return render(request, "login.html", status_code=401)
+        if user["disabled"]:
+            flash(request, _("Your account is disabled. Contact an administrator."), "error")
+            return render(request, "login.html", status_code=403)
+        second_factor = login_security.has_two_factor(c, user)
+    if second_factor:
+        request.session["pending"] = {"uid": user["id"], "at": int(time.time())}
+        return RedirectResponse("/login/verify", status_code=303)
     _login(request, user["id"])
+    return RedirectResponse(safe_next(request.session.pop("next", None)), status_code=303)
+
+
+def pending_user(request: Request) -> dict | None:
+    """The user who gave the right password and still owes the second factor, if in time."""
+    p = request.session.get("pending") or {}
+    if not p or time.time() - p.get("at", 0) > PENDING_SECONDS:
+        request.session.pop("pending", None)
+        return None
+    with db.conn() as c:
+        user = c.execute("SELECT * FROM users WHERE id = %s AND NOT disabled", (p["uid"],)).fetchone()
+        if user:
+            user["has_passkey"] = login_security.has_passkey(c, user["id"])
+    return user
+
+
+@router.get("/login/verify")
+def verify_page(request: Request):
+    user = pending_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    return render(request, "login_verify.html", pending=user)
+
+
+@router.post("/login/verify")
+def verify_submit(request: Request, code: str = Form("")):
+    """An authenticator-app code, or one of the recovery codes."""
+    user = pending_user(request)
+    if not user:
+        flash(request, _("That took too long. Log in again."), "error")
+        return RedirectResponse("/login", status_code=303)
+    with db.conn() as c:
+        if refusal := _locked(request, c, user["username"], "login_verify.html", pending=user):
+            return refusal
+        left = None
+        ok = bool(user["totp_secret"]) and login_security.use_totp(c, user, code)
+        if not ok:
+            left = login_security.use_recovery_code(c, user["id"], code)
+            ok = left is not None
+        if not ok:
+            login_security.record_failure(c, user["username"], client_ip(request))
+            flash(request, _("That code isn't right. Check the time on your phone, or use a recovery code."), "error")
+            return render(request, "login_verify.html", pending=user, status_code=401)
+        if left is not None:
+            audit.record(c, user, "use_recovery_code", "user", user["id"], user["username"], {"left": left})
+    _login(request, user["id"])
+    if left is not None:
+        flash(request, _("You logged in with a recovery code; {n} left. Make new ones on the Security page.", n=left),
+              "info")  # fmt: skip
     return RedirectResponse(safe_next(request.session.pop("next", None)), status_code=303)
 
 
@@ -238,5 +316,8 @@ def password_submit(
                WHERE id = %s""",
             (hash_password(new), email.strip(), email.strip(), user["id"]),
         )
+        # Anyone else logged in with the old password is logged out.
+        request.session["epoch"] = login_security.end_other_sessions(c, user["id"])
+        audit.record(c, user, "change_password", "user", user["id"], user["username"])
     flash(request, _("Password changed."), "success")
     return RedirectResponse("/" if user["must_change_password"] else "/account", status_code=303)

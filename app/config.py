@@ -82,6 +82,13 @@ class Settings:
     probe_listen = os.getenv("PROBE_LISTEN", "")
     probe_pull_secret = os.getenv("PROBE_PULL_SECRET", "")
 
+    # Log out after this many minutes without a request (0 = only the 12-hour session limit).
+    session_idle_minutes = int(os.getenv("SESSION_IDLE_MINUTES", "0"))
+    # Local users must set up two-factor login (authenticator app or passkey) before using the app.
+    require_two_factor = _bool("REQUIRE_TWO_FACTOR", False)
+    # Refuse monitor targets and webhook URLs on private and loopback addresses too (link-local,
+    # e.g. cloud metadata at 169.254.169.254, is always refused). For shared or public installs.
+    block_private_targets = _bool("BLOCK_PRIVATE_TARGETS", False)
     # Largest request body accepted (MB). The CSV import has its own, smaller limit.
     max_body_mb = int(os.getenv("MAX_BODY_MB", "10"))
 

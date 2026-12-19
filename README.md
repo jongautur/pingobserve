@@ -90,7 +90,7 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 
 | Variable | Purpose |
 |---|---|
-| `SECRET_KEY` | Session signing key. **Required**: use a long random value. |
+| `SECRET_KEY` | Session signing key. **Required**: use a long random value. With an `https://` `BASE_URL`, web won't start without it. |
 | `POSTGRES_PASSWORD` | Database password. |
 | `BASE_URL` | Public URL, used for links in emails and the OIDC redirect. |
 | `APP_TIMEZONE` | Time zone for display, schedules and emails (default `UTC`). |
@@ -100,6 +100,12 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 | `OIDC_ALLOWED_GROUPS` | Comma-separated groups allowed to log in with SSO. **Recommended**: without it, anyone your identity provider lets through can log in (for Entra ID, that's the whole tenant). |
 | `OIDC_ADMIN_GROUP` | Members of this group (from the `groups` claim) become admins, and are always allowed to log in. |
 | `LOCAL_LOGIN_ENABLED` | Set to `false` once SSO works, to allow SSO logins only. |
+| `DEFAULT_ADMIN_USER`, `DEFAULT_ADMIN_PASSWORD` | The first admin, made when there are no users. An empty password means a random one, printed once in the web log. |
+| `SECURE_COOKIES` | Session cookie over HTTPS only. Defaults to on when `BASE_URL` is `https://`. |
+| `REQUIRE_TWO_FACTOR` | Local users must add an authenticator app or a passkey before using the app (default off). |
+| `SESSION_IDLE_MINUTES` | Log out after this many idle minutes (default 0: only the 12-hour session limit). |
+| `BLOCK_PRIVATE_TARGETS` | Also refuse private and loopback addresses for HTTP/TCP/TLS/DNS checks and webhooks; link-local (cloud metadata) is always refused (default off). |
+| `MAX_BODY_MB` | Largest request accepted (default 10). |
 | `RAW_RETENTION_DAYS` | How long raw rounds are kept (default 30). `RETENTION_DAYS` still works as the old name. |
 | `ROLLUP_RETENTION_DAYS` | How long the hourly and daily rollups behind long graph ranges are kept (default 730). |
 | `COMPRESS_AFTER_DAYS` | Compress raw rounds older than this (default 7). |
@@ -120,11 +126,18 @@ OIDC issuer examples:
 ## Production checklist
 
 - [ ] Set `SECRET_KEY` and `POSTGRES_PASSWORD` in `.env`.
-- [ ] Serve over HTTPS behind a reverse proxy (nginx, Caddy, Traefik), and set `SECURE_COOKIES=true` and `BASE_URL=https://…`.
+- [ ] Serve over HTTPS behind a reverse proxy (nginx, Caddy, Traefik), and set `BASE_URL=https://…` (secure cookies follow).
+- [ ] Leave `DEFAULT_ADMIN_PASSWORD` empty or strong, and consider `REQUIRE_TWO_FACTOR=true`.
 - [ ] Configure real `SMTP_*` settings and remove the `mailpit` service from `docker-compose.yml`.
 - [ ] Configure OIDC with `OIDC_ALLOWED_GROUPS`, then consider `LOCAL_LOGIN_ENABLED=false`.
 
 See [SECURITY.md](SECURITY.md) for more.
+
+## For AI agents
+
+If you are an AI assistant helping someone install or configure Ping Observe, read
+[AI-Setup.md](AI-Setup.md) first: it explains every `.env` setting, which values to choose for
+common setups, the first login and the usual problems.
 
 ## Documentation
 

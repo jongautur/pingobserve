@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 from psycopg.types.json import Jsonb
 
-from .. import audit, mailer
+from .. import audit, mailer, netguard
 from ..i18n import N_, _
 from ..mailer import parse_recipients
 from ..monitor_form import parse_tags
@@ -49,6 +49,8 @@ def parse_form(form) -> tuple[dict, list[str]]:
         url = (form.get("url") or "").strip()
         if not _valid_url(url):
             errors.append(_("The webhook URL must start with http:// or https://."))
+        elif reason := netguard.refusal(urlparse(url).hostname or ""):
+            errors.append(reason)
         d["config"] = {"url": url}
         if kind == "webhook" and (form.get("secret") or "").strip():
             d["config"]["secret"] = form.get("secret").strip()

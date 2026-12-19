@@ -9,7 +9,7 @@ with ``services.as_form``.
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from .. import audit, maintenance, push
+from .. import audit, maintenance, netguard, push
 from ..config import settings
 from ..i18n import _
 from ..mailer import parse_recipients
@@ -284,6 +284,8 @@ def quick_watch(
     except ValueError:
         t = None
         errors.append(_("Enter a host or IP (ping), host:port (TCP) or an http(s):// URL."))
+    if t and t["probe"] != "ping" and (reason := netguard.refusal(t["host"])):
+        errors.append(reason)
     try:
         hours = float(hours)
         if not 0 < hours <= 24 * 31:

@@ -133,6 +133,7 @@ def test_build_rows_validates_and_finds_duplicates():
 @pytest.fixture
 def posted(monkeypatch):
     calls = []
+    monkeypatch.setattr(channels.netguard, "resolve_sync", lambda host, port=0: ["192.0.2.10"])  # no real DNS
 
     class Resp:
         def raise_for_status(self):
@@ -177,3 +178,12 @@ def test_mute_until(monkeypatch):
     assert mute_until("morning", datetime(2026, 6, 1, 6, tzinfo=OSLO)) == datetime(2026, 6, 1, 8, tzinfo=OSLO)
     assert mute_until("", now) is None
     assert mute_until("99999999", now) is None
+
+
+def test_webhook_to_link_local_is_refused():
+    import pytest as _pytest
+
+    from app import netguard
+
+    with _pytest.raises(netguard.Refused):
+        channels._post("http://169.254.169.254/latest", b"{}", {})

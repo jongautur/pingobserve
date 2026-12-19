@@ -11,12 +11,13 @@ import hashlib
 import hmac
 import json
 import logging
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import __version__, db, mailer
+from . import __version__, db, mailer, netguard
 from .i18n import _
 from .mailer import parse_recipients
 from .services import Invalid, NotFound, ServiceError
@@ -49,6 +50,8 @@ def for_monitor(c, m: dict) -> list[dict]:
 # Senders (row = an outbox row joined with its channel's config)
 # --------------------------------------------------------------------------- #
 def _post(url: str, body: bytes, headers: dict) -> None:
+    parts = urlparse(url)
+    netguard.resolve_sync(parts.hostname or "", parts.port or 0)  # raises Refused: retried, then given up
     r = httpx.post(
         url,
         content=body,

@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import __version__
+from . import __version__, netguard
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -248,7 +248,7 @@ def _chain(exc: BaseException | None):
 
 def _describe(exc: BaseException) -> str:
     """Short, human-readable reason for a failed attempt."""
-    if isinstance(exc, ProbeFailure):
+    if isinstance(exc, ProbeFailure | netguard.Refused):
         return str(exc)
     for e in _chain(exc):
         if isinstance(e, TimeoutError | httpx.TimeoutException):
@@ -311,6 +311,7 @@ async def probe_tcp(host: str, port: int, count: int, timeout_ms: int, spacing: 
         # Resolve once so DNS time isn't counted as connect time.
         infos = await asyncio.wait_for(loop.getaddrinfo(host, port, type=socket.SOCK_STREAM), timeout)
         ip = infos[0][4][0]
+        netguard.check([i[4][0] for i in infos])
     except Exception as e:  # noqa: BLE001
         return ProbeResult(sent=count, rtts=[None] * count, error=_describe(e))
 
@@ -346,6 +347,11 @@ async def probe_http(
     timeout = timeout_ms / 1000
     ranges = parse_status_spec(expected_status)
     needle = keyword.encode() if keyword else b""
+    try:
+        parts = urlparse(url)
+        await asyncio.wait_for(netguard.resolve(parts.hostname or "", parts.port or 0), timeout)
+    except Exception as e:  # noqa: BLE001
+        return ProbeResult(sent=count, rtts=[None] * count, error=_describe(e))
 
     async with httpx.AsyncClient(
         verify=verify_tls,
@@ -436,6 +442,8 @@ async def probe_dns(m: dict, spacing: float = 1.0) -> ProbeResult:
 
     name, rtype = m.get("dns_name") or m["host"], m.get("dns_type") or "A"
     expect = (m.get("expect_value") or "").lower()
+    if m.get("dns_server") and (reason := netguard.refusal(m["dns_server"])):
+        return ProbeResult(sent=m["pings"], rtts=[None] * m["pings"], error=reason)
     resolver = dns.asyncresolver.Resolver(configure=not m.get("dns_server"))
     if m.get("dns_server"):
         resolver.nameservers = [m["dns_server"]]
@@ -477,6 +485,10 @@ async def probe_tls(m: dict, spacing: float = 1.0) -> ProbeResult:
     warn = m.get("tls_warn_days", 14)
     ctx = ssl.create_default_context()
     days: list[float] = []
+    try:
+        await asyncio.wait_for(netguard.resolve(host, port), m["timeout_ms"] / 1000)
+    except Exception as e:  # noqa: BLE001
+        return ProbeResult(sent=m["pings"], rtts=[None] * m["pings"], error=_describe(e))
 
     async def attempt() -> float:
         start = time.perf_counter()

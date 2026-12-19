@@ -7,7 +7,7 @@ someone left who can manage the rest. Temporary passwords are returned once.
 
 import secrets
 
-from .. import audit
+from .. import audit, login_security
 from ..i18n import _
 from ..security import hash_password
 from . import Forbidden, Invalid, NotFound
@@ -17,7 +17,7 @@ PUBLIC = ("id", "username", "email", "is_admin", "disabled", "auth_source", "mus
 
 
 def public(u: dict) -> dict:
-    return {k: u.get(k) for k in PUBLIC}
+    return {k: u.get(k) for k in PUBLIC} | {"two_factor": bool(u.get("totp_secret")) or bool(u.get("passkeys"))}
 
 
 def get(c, uid: int) -> dict:
@@ -83,8 +83,22 @@ def reset_password(c, actor: dict, uid: int) -> tuple[dict, str]:
         temp = secrets.token_urlsafe(9)
         c.execute("UPDATE users SET password_hash = %s, must_change_password = TRUE WHERE id = %s",
                   (hash_password(temp), uid))  # fmt: skip
+        login_security.end_other_sessions(c, uid)  # whoever had the old password is logged out
         audit.record(c, actor, "reset_password", "user", uid, u["username"])
         return u, temp
+
+
+def reset_two_factor(c, actor: dict, uid: int) -> dict:
+    """For a user who lost their phone and recovery codes: removes the authenticator app, passkeys
+    and recovery codes, so the password alone logs in again (until they set it up anew)."""
+    with c.transaction():
+        u = get(c, uid)
+        c.execute("UPDATE users SET totp_secret = NULL, totp_last_step = 0, recovery_codes = '{}' WHERE id = %s",
+                  (uid,))  # fmt: skip
+        n = c.execute("DELETE FROM passkeys WHERE user_id = %s", (uid,)).rowcount
+        login_security.end_other_sessions(c, uid)
+        audit.record(c, actor, "reset_two_factor", "user", uid, u["username"], {"passkeys": n})
+        return get(c, uid)
 
 
 def delete(c, actor: dict, uid: int) -> dict:

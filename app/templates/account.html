@@ -2,7 +2,9 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Account") }} · Ping Observe{% endblock %}
 {% block content %}
-{{ ui.page_header(_("Account"), _("Your own settings. They are saved on your account and follow you to every browser.")) }}
+{% call ui.page_header(_("Account"), _("Your own settings. They are saved on your account and follow you to every browser.")) %}
+  <a class="btn" href="/account/security">{{ _("Security") }}</a>
+{% endcall %}
 
 <div class="grid2">
   <form method="post" action="/account" class="card stack">

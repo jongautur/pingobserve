@@ -3,6 +3,7 @@
 
 from datetime import datetime
 
+from . import netguard
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients
@@ -143,6 +144,11 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
         d["pings"] = 1
     elif not valid_host(d["host"]):
         errors.append(_("Target must be a hostname or IP address."))
+    # Addresses typed in that this server won't connect to (ping and MTR only send packets).
+    if d["probe"] not in ("ping", "mtr"):
+        for address in (d["host"], d.get("dns_server") or ""):
+            if address and (reason := netguard.refusal(address)):
+                errors.append(reason)
     if t.target == "host_port":
         if d["port"] is None:
             d["port"] = t.default_port

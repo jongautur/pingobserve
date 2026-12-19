@@ -36,12 +36,24 @@ Copy `.env.example` to `.env` and set at minimum:
 
 | Variable | What it is | What to set |
 |---|---|---|
-| `SECRET_KEY` | Session signing key. **Required.** | `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `SECRET_KEY` | Session signing key. **Required.** With an `https://` `BASE_URL` the web role refuses to start without it. | `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `POSTGRES_PASSWORD` | Database password. | Any strong password; the compose file uses it for the `db` service. |
 | `BASE_URL` | Public URL users reach (used for OIDC redirect + email links). | `http://localhost:8000` for local testing; `https://monitoring.example.com` for production. |
-| `SECURE_COOKIES` | `true` only when served over HTTPS. | `false` locally; `true` in production behind a reverse proxy. |
+| `SECURE_COOKIES` | Session cookie sent over HTTPS only. Defaults to on when `BASE_URL` is `https://`. | Leave unset; set `false` only to test an `https` `BASE_URL` over plain HTTP. |
 | `APP_TIMEZONE` | Time zone for display, schedules, emails. | e.g. `Atlantic/Reykjavik`, `Europe/Oslo`, `America/New_York`, or `UTC`. |
 | `DEFAULT_LANGUAGE` | `en` or `is`. | Your preferred UI language. |
+| `DEFAULT_ADMIN_PASSWORD` | Password of the first admin, created when there are no users. Must be changed at first login. | Leave **empty** in production: a random password is printed once in the web log (`docker compose logs web \| grep "with the password"`). The local example uses `admin`. |
+
+Optional security settings (all off by default):
+
+| Variable | What it is | When to set it |
+|---|---|---|
+| `REQUIRE_TWO_FACTOR` | Every local user must add an authenticator app or a passkey (Account → Security) before using the app. SSO users are not affected; their provider handles it. | `true` on any instance reachable from the internet with local accounts. |
+| `SESSION_IDLE_MINUTES` | Log out after this many minutes without activity. `0` keeps only the 12-hour session limit. | e.g. `30` on shared or wall-mounted screens' admin machines. |
+| `BLOCK_PRIVATE_TARGETS` | Also refuse private and loopback addresses for HTTP, TCP, TLS and DNS checks and webhooks. Link-local (`169.254.0.0/16`, cloud metadata) is always refused. Ping and MTR are never limited. | `true` only on shared or public installs where users shouldn't reach the internal network. **Leave off** to monitor internal routers and servers over TCP/HTTP. |
+| `MAX_BODY_MB` | Largest request accepted (default 10). | Rarely; the CSV import has its own 2 MB limit. |
+
+Logins are always rate limited: after 5 failed attempts for a username (or 20 from one address) within an hour, logins are refused for 1 minute, then 2, 4, 8 … up to an hour.
 
 ### Choosing a setup profile
 
@@ -122,10 +134,11 @@ OIDC_ADMIN_GROUP=<group object ID that should be admins>
 ## 2. First login
 
 1. Open http://localhost:8000 (or your `BASE_URL`).
-2. Log in with `admin` / `admin`.
+2. Log in as `admin` with `DEFAULT_ADMIN_PASSWORD` (`admin` in the local example), or, if it was left empty, the random password printed in the web log: `docker compose logs web | grep "with the password"`.
 3. You will be asked to set a new password immediately. Do this before anything else.
-4. Add your first monitor: **Monitors → New** → enter a host, IP, `host:port` (TCP), or `https://` URL.
-5. Results appear within about a minute; the graph page shows median latency, RTT spread bands, and packet loss.
+4. Optional but recommended: **Account → Security** to add an authenticator app or a passkey, and save the recovery codes.
+5. Add your first monitor: **Monitors → New** → enter a host, IP, `host:port` (TCP), or `https://` URL.
+6. Results appear within about a minute; the graph page shows median latency, RTT spread bands, and packet loss.
 
 ---
 
@@ -145,12 +158,13 @@ OIDC_ADMIN_GROUP=<group object ID that should be admins>
 From `SECURITY.md` and `README.md`:
 
 - [ ] Set a long random `SECRET_KEY` and a strong `POSTGRES_PASSWORD`.
-- [ ] Change `admin`/`admin` on first login (the app forces this).
+- [ ] Leave `DEFAULT_ADMIN_PASSWORD` empty (a random one is logged once) or set a strong one; it must be changed at first login.
+- [ ] Set `REQUIRE_TWO_FACTOR=true` if local accounts can log in from the internet.
 - [ ] Serve over HTTPS behind a reverse proxy (nginx, Caddy, Traefik) and set `SECURE_COOKIES=true` + `BASE_URL=https://…`.
 - [ ] Configure real `SMTP_*` settings and remove the `mailpit` service from `docker-compose.yml`.
 - [ ] With OIDC, set `OIDC_ALLOWED_GROUPS`, then consider `LOCAL_LOGIN_ENABLED=false`.
 - [ ] Don't publish the database port (`5432`); the default compose file doesn't.
-- [ ] Only give accounts to people you trust — a logged-in user can make the server open TCP/HTTP connections to internal addresses.
+- [ ] Only give accounts to people you trust — a logged-in user can make the server open TCP/HTTP connections to internal addresses. On shared or public installs set `BLOCK_PRIVATE_TARGETS=true`.
 
 ---
 
@@ -190,7 +204,12 @@ Schema migrations run automatically at startup behind an advisory lock, so multi
 
 | Problem | Likely cause / fix |
 |---|---|
-| `SECRET_KEY` warning in logs | `SECRET_KEY` is still `change-me`. Generate a real one and restart. |
+| `SECRET_KEY` warning in logs, or "SECRET_KEY is not set" and web exits | `SECRET_KEY` is unset or still the default; with an `https://` `BASE_URL` the web role won't start. Generate a real one and restart. |
+| Don't know the admin password | `DEFAULT_ADMIN_PASSWORD` was empty: `docker compose logs web \| grep "with the password"`. |
+| "Too many failed attempts" | Login rate limiting; wait the minutes shown. An admin can't lift it early, by design. |
+| Lost phone / passkey | Log in with a recovery code, or ask an admin: **Settings → Users → Turn off 2FA**. |
+| Passkeys don't work | `BASE_URL` must be the exact address in the browser (host name, not an IP address), over HTTPS (or `localhost`). |
+| Monitor refused with "link-local" or "internal address" | The target is cloud metadata/link-local (always refused) or private with `BLOCK_PRIVATE_TARGETS=true`. |
 | Probe shows "Can't reach the server" | `PROBE_SERVER_URL` wrong, or the probe can't resolve/reach the web container. Check `docker compose logs probe`. |
 | No email arriving | SMTP not configured → mailpit catches it at http://localhost:8025. For real SMTP, set `SMTP_*` and restart `web`/`core`. |
 | Graphs empty after adding a monitor | Wait ~60 seconds for the first round. Check `docker compose logs probe` for fping errors (needs `CAP_NET_RAW`). |

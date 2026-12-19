@@ -14,6 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
     __version__,
+    account_security,
     api,
     audit,
     channels,
@@ -21,6 +22,7 @@ from . import (
     maintenance,
     metrics,
     monitor_types,
+    passkeys,
     probes_admin,
     push,
     share,
@@ -44,6 +46,7 @@ from .web import (
     THEMES,
     LoginRequired,
     MustChangePassword,
+    MustSetUpTwoFactor,
     admin_user,
     current_user,
     flash,
@@ -92,6 +95,8 @@ app.add_middleware(CrossSiteProtection)
 app.add_middleware(BodyLimit, max_bytes=settings.max_body_mb * 1024 * 1024)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
+app.include_router(account_security.router)
+app.include_router(passkeys.router)
 app.include_router(probe_router)
 app.include_router(import_router)  # before /monitors/{mid}
 app.include_router(channels.router)
@@ -116,6 +121,11 @@ async def _login_required(request: Request, exc):
 @app.exception_handler(MustChangePassword)
 async def _must_change(request: Request, exc):
     return RedirectResponse("/account/password", status_code=303)
+
+
+@app.exception_handler(MustSetUpTwoFactor)
+async def _must_set_up_two_factor(request: Request, exc):
+    return RedirectResponse("/account/security", status_code=303)
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -499,7 +509,10 @@ def series(mid: int, range: str = "3h", probe: int = 0, user: dict = Depends(cur
 @app.get("/users")
 def users_page(request: Request, user: dict = Depends(admin_user)):
     with db.conn() as c:
-        users = c.execute("SELECT * FROM users ORDER BY username").fetchall()
+        users = c.execute(
+            """SELECT u.*, (SELECT count(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys
+               FROM users u ORDER BY username"""
+        ).fetchall()
     return render(request, "users.html", user, users=users)
 
 
@@ -567,6 +580,18 @@ def users_reset(request: Request, uid: int, user: dict = Depends(admin_user)):
         _("New temporary password for '{username}': {password}", username=u["username"], password=temp),
         "success",
     )
+    return RedirectResponse("/users", status_code=303)
+
+
+@app.post("/users/{uid}/two-factor/reset")
+def users_reset_two_factor(request: Request, uid: int, user: dict = Depends(admin_user)):
+    try:
+        with db.conn() as c:
+            u = user_service.reset_two_factor(c, user, uid)
+        flash(request, _("Two-factor login of '{username}' was turned off; the password alone logs in.",
+                         username=u["username"]), "success")  # fmt: skip
+    except NotFound:
+        pass
     return RedirectResponse("/users", status_code=303)
 
 
