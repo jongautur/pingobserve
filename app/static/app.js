@@ -159,7 +159,7 @@
     }
 
     const tr = t.closest('tr[data-href]');
-    if (tr && !t.closest('a,button,form,input,label,select')) {
+    if (tr && !t.closest('a,button,input,label,select,textarea')) {  // rows may sit inside a form (bulk actions)
       if (e.ctrlKey || e.metaKey) window.open(tr.dataset.href, '_blank');
       else window.location.href = tr.dataset.href;
     }
