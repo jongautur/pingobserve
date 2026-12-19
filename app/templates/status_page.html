@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="{{ current_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ d.page.title }}</title>
+  <meta http-equiv="refresh" content="60">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="status-body">
+{% set labels = {'up': _('Operational'), 'degraded': _('Degraded'), 'down': _('Down'), 'maintenance': _('Maintenance'), 'unknown': _('No data')} %}
+{% set banners = {'up': _('All systems operational'), 'degraded': _('Some systems are degraded'), 'down': _('Some systems are down'), 'maintenance': _('Maintenance in progress'), 'unknown': _('Waiting for data')} %}
+<main class="container status-wrap">
+  <header class="status-head">
+    {% if d.page.logo_url %}<img src="{{ d.page.logo_url }}" alt="" class="status-logo">{% endif %}
+    <h1>{{ d.page.title }}</h1>
+    {% if d.page.description %}<p class="muted">{{ d.page.description }}</p>{% endif %}
+  </header>
+
+  <div class="status-banner st-{{ d.summary }}">{{ banners[d.summary] }}</div>
+
+  {% for i in d.incidents if not i.resolved_at %}
+  <section class="card incident sev-{{ i.severity }}">
+    <h2>{{ i.title }}</h2>
+    {% for u in i.updates %}<p><b>{{ _(update_statuses.get(u.status, u.status)) }}</b> <span class="muted">{{ u.created_at|dt }}</span><br>{{ u.message }}</p>{% endfor %}
+  </section>
+  {% endfor %}
+
+  {% for p in d.planned %}
+  <div class="pill {{ 'warn' if p.active }} planned">🛠 {{ _("Maintenance") }}: {{ p.reason }} · {{ p.start|dt }} → {{ p.end|dt('%H:%M') }}{% if p.active %} ({{ _("now") }}){% endif %}</div>
+  {% endfor %}
+
+  {% for group, entries in d.groups %}
+  <section class="card status-group">
+    {% if group %}<h2>{{ group }}</h2>{% endif %}
+    {% for e in entries %}
+    <div class="status-row">
+      <div class="status-line-top">
+        <span class="dot st-{{ e.state }}" aria-hidden="true"></span>
+        <b class="status-name">{{ e.name }}</b>
+        {% if e.latency %}<span class="muted spark-wrap" title="{{ _('Median latency, last 24 hours') }}">{{ sparkline(e.latency)|safe }}</span>{% endif %}
+        <span class="status-label st-{{ e.state }}">{{ labels[e.state] }}</span>
+      </div>
+      <div class="bars" role="img" aria-label="{{ _('Uptime per day for the last 90 days') }}">
+        {% for b in e.days %}{% set u = b.uptime %}
+          <span class="bar {{ 'nodata' if u is none else ('good' if u >= 99.9 else ('fair' if u >= 99 else 'poor')) }}" title="{{ b.date }}: {{ '–' if u is none else '%.2f %%'|format(u) }}"></span>
+        {% endfor %}
+      </div>
+      <div class="status-uptime muted">
+        {% for k in ['24h', '7d', '30d', '90d'] %}<span>{{ k }}: <b>{{ '–' if e.uptime[k] is none else '%.2f %%'|format(e.uptime[k]) }}</b></span>{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% else %}
+  <p class="muted">{{ _("Nothing on this page yet.") }}</p>
+  {% endfor %}
+
+  {% set past = d.incidents|selectattr('resolved_at')|list %}
+  {% if past %}
+  <section class="card">
+    <h2>{{ _("Past incidents (14 days)") }}</h2>
+    {% for i in past %}
+      <div class="incident resolved"><h3>{{ i.title }} <span class="muted small">{{ i.created_at|dt }} → {{ i.resolved_at|dt }}</span></h3>
+      {% for u in i.updates %}<p><b>{{ _(update_statuses.get(u.status, u.status)) }}</b> <span class="muted">{{ u.created_at|dt }}</span> – {{ u.message }}</p>{% endfor %}</div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <footer class="footer">
+    <span>{{ _("Updated {time}", time=d.generated|dt('%Y-%m-%d %H:%M')) }}</span><span>·</span>
+    <a href="/status/{{ d.page.slug }}.json">JSON</a><span>·</span>
+    <span>{{ _("Powered by") }} <a href="{{ settings.source_url }}" rel="noopener">Ping Observe</a></span>
+  </footer>
+</main>
+</body>
+</html>

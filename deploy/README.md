@@ -31,7 +31,7 @@ headers from anyone who can reach that port, so only the proxy should be able to
 | What | How |
 |---|---|
 | Deploy log | `journalctl -u pingobserve-deploy` |
-| App logs | `docker compose logs -f web worker` |
+| App logs | `docker compose logs -f web core probe` |
 | Running build | `cat .deployed` |
 | Roll back | `./deploy.sh <full commit sha>` (pins that build) |
 | Follow `main` again | `./deploy.sh --unpin` |

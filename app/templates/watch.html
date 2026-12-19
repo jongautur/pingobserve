@@ -24,6 +24,7 @@
 
     <label>{{ _("Email report to") }} <input name="notify_emails" value="{{ form.notify_emails or '' }}" placeholder="you@example.com" required></label>
     <label class="check"><input type="checkbox" name="alerts_enabled" {{ 'checked' if form.alerts_enabled }}> {{ _("Also email me immediately if it goes bad (≥10% loss, 3 rounds in a row)") }}</label>
+    <label class="check"><input type="checkbox" name="share_in_summary" {{ 'checked' if form.share_in_summary }}> {{ _("Put a link in the report that shows the graph without logging in (valid 30 days), e.g. to forward to the customer") }}</label>
     <label>{{ _("Notes") }} <textarea name="notes" rows="2" placeholder="{{ _('Ticket number, what the customer reports…') }}">{{ form.notes or '' }}</textarea></label>
 
     <button class="btn primary">{{ _("Start watching") }}</button>

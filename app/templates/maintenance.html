@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Maintenance") }} · Ping Observe{% endblock %}
+{% macro scope(w) -%}
+  {% if w.all_monitors %}{{ _("all monitors") }}
+  {%- elif w.tags %}{% for t in w.tags %}<span class="tag">{{ t }}</span> {% endfor %}
+  {%- else %}{{ w.monitor_names|join(', ') }}{% endif %}
+{%- endmacro %}
+{% macro when(w) -%}
+  {{ w.starts_at|dt }} → {{ w.ends_at|dt('%H:%M' if (w.ends_at - w.starts_at).days == 0 else '%Y-%m-%d %H:%M') }}
+  {% if w.repeat != 'none' %}<span class="muted">· {{ _(repeats[w.repeat]) }}{% if w.repeat_until %} {{ _("until {date}", date=w.repeat_until|dt('%Y-%m-%d')) }}{% endif %}</span>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Maintenance") }}</h1>
+    <p class="muted">{{ _("During maintenance, rounds are still measured and graphed, but no notifications are sent and uptime doesn't count them.") }}</p>
+  </div>
+  <a class="btn primary" href="/maintenance/new">+ {{ _("Plan maintenance") }}</a>
+</div>
+
+{% if upcoming %}
+<table class="table">
+  <thead><tr><th>{{ _("Status") }}</th><th>{{ _("Reason") }}</th><th>{{ _("When") }}</th><th>{{ _("Applies to") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for w in upcoming %}
+    <tr>
+      <td>{% if w.active %}<span class="badge b-alert">{{ _("now") }}</span>{% else %}<span class="badge b-pending">{{ w.next[0]|ago }}</span>{% endif %}</td>
+      <td><a href="/maintenance/{{ w.id }}">{{ w.reason }}</a></td>
+      <td>{{ when(w) }}</td>
+      <td>{{ scope(w) }}</td>
+      <td class="right nowrap">
+        {% if w.active or w.repeat != 'none' %}<form method="post" action="/maintenance/{{ w.id }}/end"><button class="btn small">{{ _("End now") if w.active else _("Stop repeating") }}</button></form>{% endif %}
+        <form method="post" action="/maintenance/{{ w.id }}/delete" data-confirm="{{ _('Delete this maintenance?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card empty"><p>{{ _("Nothing planned.") }}</p></div>
+{% endif %}
+
+{% if past %}
+<h2>{{ _("Past") }}</h2>
+<table class="table compact">
+  <tbody>
+  {% for w in past %}
+    <tr><td><a href="/maintenance/{{ w.id }}">{{ w.reason }}</a></td><td class="muted">{{ when(w) }}</td><td class="muted">{{ scope(w) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

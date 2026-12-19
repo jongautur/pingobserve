@@ -98,6 +98,7 @@ def _local_input(value):
 
 
 templates.env.filters["dt"] = _dt
+local_time = _dt
 templates.env.filters["ago"] = _ago
 templates.env.filters["ms"] = _ms
 templates.env.filters["local_input"] = _local_input

@@ -13,19 +13,24 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, db
+from . import __version__, api, audit, channels, db, maintenance, metrics, probes_admin, push, share, status
+from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
+from .importer import router as import_router
 from .mailer import parse_recipients, send_mail
-from .probes import PROBES, display_target, parse_status_spec, parse_target, valid_host, validate_url
-from .security import hash_password
+from .monitor_form import DEFAULT_ATTEMPTS, DEFAULTS, FIELDS, parse_local_dt, parse_monitor_form, parse_tags
+from .probe_api import router as probe_router
+from .probes import DNS_TYPES, display_target, parse_target
+from .security import hash_password, hash_token
 from .web import (
     LoginRequired,
     MustChangePassword,
     admin_user,
     current_user,
     flash,
+    local_time,
     monitor_phase,
     render,
     safe_next,
@@ -64,6 +69,18 @@ app.add_middleware(
 )
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
+app.include_router(probe_router)
+app.include_router(import_router)  # before /monitors/{mid}
+app.include_router(channels.router)
+app.include_router(maintenance.router)
+app.include_router(share.router)
+app.include_router(status.router)
+app.include_router(probes_admin.router)
+app.include_router(push.router)
+app.include_router(api.ui)
+app.include_router(metrics.router)
+app.include_router(audit.router)
+app.mount("/api/v1", api.api)
 
 
 @app.exception_handler(LoginRequired)
@@ -98,209 +115,145 @@ def change_language(code: str, next_url: str | None = Query(None, alias="next"))
 # --------------------------------------------------------------------------- #
 def _monitor_rows() -> list[dict]:
     with db.conn() as c:
-        return c.execute(
-            """SELECT m.*, l.time AS last_time, l.median AS last_median, l.loss AS last_loss
-               FROM monitors m
-               LEFT JOIN LATERAL (
-                   SELECT time, median, loss FROM measurements
-                   WHERE monitor_id = m.id ORDER BY time DESC LIMIT 1
-               ) l ON TRUE
-               ORDER BY m.name"""
-        ).fetchall()
+        return c.execute("SELECT * FROM monitors ORDER BY name").fetchall()
 
 
 PHASE_ORDER = {"alert": 0, "unknown": 1, "ok": 2, "pending": 3, "paused": 4, "finished": 5}
 
 
+STATE_FILTERS = {"alert", "ok", "unknown", "paused", "pending", "finished", "muted", "maintenance"}
+
+
+def matches(r: dict, q: str, tag: str, state: str) -> bool:
+    if tag and tag not in r["tags"]:
+        return False
+    if state == "muted":
+        if not r["muted"]:
+            return False
+    elif state == "maintenance":
+        if not r["maintenance"]:
+            return False
+    elif state and r["phase"] != state:
+        return False
+    if q:
+        hay = " ".join([r["name"], display_target(r), r["notes"], *r["tags"]]).lower()
+        return all(word in hay for word in q.lower().split())
+    return True
+
+
 @app.get("/")
-def dashboard(request: Request, user: dict = Depends(current_user)):
+def dashboard(request: Request, q: str = "", tag: str = "", state: str = "", user: dict = Depends(current_user)):
     rows = _monitor_rows()
+    now = datetime.now(UTC)
+    with db.conn() as c:
+        windows = maintenance.load(c)
+    all_tags: dict[str, int] = {}
     for r in rows:
         r["phase"] = monitor_phase(r)
+        r["muted"] = bool(r["muted_until"] and r["muted_until"] > now)
+        w = maintenance.covering(windows, r, now)
+        r["maintenance"] = w["reason"] if w else None
+        for t in r["tags"]:
+            all_tags[t] = all_tags.get(t, 0) + 1
+    state = state if state in STATE_FILTERS else ""
+    tag = tag.strip().lower()
+    rows = [r for r in rows if matches(r, q.strip(), tag, state)]
     rows.sort(key=lambda r: (PHASE_ORDER.get(r["phase"], 9), r["name"].lower()))
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["phase"]] = counts.get(r["phase"], 0) + 1
     tpl = "_monitor_table.html" if request.headers.get("HX-Request") else "dashboard.html"
-    return render(request, tpl, user, monitors=rows, counts=counts)
+    filters = {"q": q.strip(), "tag": tag, "state": state}
+    return render(request, tpl, user, monitors=rows, counts=counts, all_tags=sorted(all_tags.items()), filters=filters)
 
 
 # --------------------------------------------------------------------------- #
 # Monitor create / edit
 # --------------------------------------------------------------------------- #
-DEFAULTS = {
-    "name": "",
-    "host": "",
-    "mode": "continuous",
-    "interval_s": 60,
-    "pings": 20,
-    "loss_threshold": 10.0,
-    "latency_threshold": None,
-    "consecutive": 3,
-    "notify_emails": "",
-    "alerts_enabled": True,
-    "notes": "",
-    "enabled": True,
-    "starts_at": None,
-    "ends_at": None,
-    "probe": "ping",
-    "port": None,
-    "url": "",
-    "http_method": "GET",
-    "expected_status": "200-399",
-    "http_keyword": "",
-    "verify_tls": True,
-    "timeout_ms": 5000,
-}
-
-# Sensible attempts-per-round defaults (the form switches between them)
-DEFAULT_ATTEMPTS = {"ping": 20, "tcp": 10, "http": 5}
 templates.env.globals.update(default_attempts=DEFAULT_ATTEMPTS, display_target=display_target)
 
 
-def _opt_float(v):
-    v = (v or "").strip()
-    return float(v) if v else None
+def _channel_choices() -> list[dict]:
+    with db.conn() as c:
+        return c.execute(
+            "SELECT id, name, kind, all_monitors, tags FROM channels WHERE enabled ORDER BY name"
+        ).fetchall()
 
 
-def _parse_local_dt(v):
-    v = (v or "").strip()
-    if not v:
-        return None
-    return datetime.fromisoformat(v).replace(tzinfo=settings.timezone)
+def _picked_channels(mid: int) -> list[int]:
+    with db.conn() as c:
+        return [
+            r["channel_id"] for r in c.execute("SELECT channel_id FROM monitor_channels WHERE monitor_id = %s", (mid,))
+        ]
 
 
-def parse_monitor_form(form) -> tuple[dict, list[str]]:
-    errors: list[str] = []
-    d = dict(DEFAULTS)
-    d["probe"] = form.get("probe") or "ping"
-    d["host"] = (form.get("host") or "").strip()
-    d["url"] = (form.get("url") or "").strip()
-    d["http_method"] = (form.get("http_method") or "GET").upper()
-    d["expected_status"] = (form.get("expected_status") or "200-399").strip()
-    d["http_keyword"] = (form.get("http_keyword") or "").strip()
-    d["verify_tls"] = form.get("verify_tls") == "on"
-    d["mode"] = form.get("mode") or "continuous"
-    d["notify_emails"] = ", ".join(parse_recipients(form.get("notify_emails") or ""))
-    d["notes"] = (form.get("notes") or "").strip()
-    d["enabled"] = form.get("enabled") == "on"
-    d["alerts_enabled"] = form.get("alerts_enabled") == "on"
-    try:
-        d["interval_s"] = int(form.get("interval_s") or 60)
-        d["pings"] = int(form.get("pings") or 20)
-        d["consecutive"] = int(form.get("consecutive") or 3)
-        d["loss_threshold"] = _opt_float(form.get("loss_threshold"))
-        d["latency_threshold"] = _opt_float(form.get("latency_threshold"))
-        d["timeout_ms"] = int(form.get("timeout_ms") or 5000)
-        port = (form.get("port") or "").strip()
-        d["port"] = int(port) if port else None
-    except ValueError:
-        errors.append(_("Numbers must be numbers."))
-    try:
-        d["starts_at"] = _parse_local_dt(form.get("starts_at"))
-        d["ends_at"] = _parse_local_dt(form.get("ends_at"))
-    except ValueError:
-        errors.append(_("Invalid date/time."))
-
-    if d["probe"] not in PROBES:
-        errors.append(_("Unknown probe type."))
-    elif d["probe"] == "http":
-        try:
-            d["host"] = validate_url(d["url"])
-        except ValueError:
-            errors.append(_("URL must start with http:// or https:// and contain a host name."))
-        if d["http_method"] not in ("GET", "HEAD"):
-            errors.append(_("HTTP method must be GET or HEAD."))
-        try:
-            parse_status_spec(d["expected_status"])
-        except ValueError:
-            errors.append(_("Expected status must look like 200-399, 200,204 or 2xx."))
-    elif not valid_host(d["host"]):
-        errors.append(_("Target must be a hostname or IP address."))
-    if d["probe"] == "tcp" and not (d["port"] and 1 <= d["port"] <= 65535):
-        errors.append(_("TCP probes need a port between 1 and 65535."))
-    if d["probe"] != "tcp":
-        d["port"] = None
-    if d["probe"] != "http":
-        d["url"] = None
-    if d["probe"] != "ping" and not 100 <= d["timeout_ms"] <= 30000:
-        errors.append(_("Timeout must be between 100 and 30000 ms."))
-    if d["mode"] not in ("continuous", "scheduled"):
-        errors.append(_("Unknown mode."))
-    if not 10 <= d["interval_s"] <= 3600:
-        errors.append(_("Interval must be between 10 and 3600 seconds."))
-    if not 1 <= d["pings"] <= 100:
-        errors.append(_("Pings per round must be 1–100."))
-    elif d["probe"] == "ping" and d["pings"] + 5 > d["interval_s"]:
-        errors.append(_("Pings are sent 1 per second – interval must be at least pings + 5 seconds."))
-    elif d["probe"] != "ping" and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
-        errors.append(_("Attempts start 1 per second – interval must be at least attempts + timeout + 5 seconds."))
-    if not 1 <= d["consecutive"] <= 100:
-        errors.append(_("Consecutive bad rounds must be 1–100."))
-    if d["loss_threshold"] is not None and not 0 < d["loss_threshold"] <= 100:
-        errors.append(_("Loss threshold must be 1–100 %."))
-    for addr in parse_recipients(d["notify_emails"]):
-        if "@" not in addr:
-            errors.append(_("'{addr}' is not an email address.", addr=addr))
-    if d["mode"] == "scheduled":
-        if not d["starts_at"] or not d["ends_at"]:
-            errors.append(_("Scheduled monitors need a start and end time."))
-        elif d["ends_at"] <= d["starts_at"]:
-            errors.append(_("End time must be after start time."))
-    else:
-        d["starts_at"] = d["ends_at"] = None
-    d["name"] = (form.get("name") or "").strip() or (d["url"] if d["probe"] == "http" else d["host"])
-    return d, errors
+def _save_channels(c, mid: int, form) -> None:
+    ids = {int(v) for v in form.getlist("channel_ids") if v.isdigit()}
+    c.execute("DELETE FROM monitor_channels WHERE monitor_id = %s", (mid,))
+    for cid in sorted(ids):
+        c.execute(
+            "INSERT INTO monitor_channels (monitor_id, channel_id) SELECT %s, id FROM channels WHERE id = %s",
+            (mid, cid),
+        )
 
 
-FIELDS = [
-    "name",
-    "host",
-    "mode",
-    "interval_s",
-    "pings",
-    "loss_threshold",
-    "latency_threshold",
-    "consecutive",
-    "notify_emails",
-    "alerts_enabled",
-    "notes",
-    "enabled",
-    "starts_at",
-    "ends_at",
-    "probe",
-    "port",
-    "url",
-    "http_method",
-    "expected_status",
-    "http_keyword",
-    "verify_tls",
-    "timeout_ms",
-]
+def _form_page(request, user, m, is_new, picked, status_code=200):
+    return render(
+        request,
+        "monitor_form.html",
+        user,
+        m=m,
+        is_new=is_new,
+        channels=_channel_choices(),
+        picked=picked,
+        probes=_probe_choices(),
+        dns_types=DNS_TYPES,
+        status_code=status_code,
+    )
+
+
+def _probe_choices() -> list[dict]:
+    with db.conn() as c:
+        return c.execute("SELECT id, name, enabled FROM probes ORDER BY id").fetchall()
 
 
 @app.get("/monitors/new")
 def monitor_new(request: Request, user: dict = Depends(current_user)):
     m = dict(DEFAULTS, notify_emails=user["email"])
-    return render(request, "monitor_form.html", user, m=m, is_new=True)
+    return _form_page(request, user, m, True, [])
 
 
 @app.post("/monitors/new")
 async def monitor_create(request: Request, user: dict = Depends(current_user)):
-    d, errors = parse_monitor_form(await request.form())
+    form = await request.form()
+    d, errors = parse_monitor_form(form)
     if errors:
         for e in errors:
             flash(request, e, "error")
-        return render(request, "monitor_form.html", user, m=d, is_new=True, status_code=400)
+        picked = [int(v) for v in form.getlist("channel_ids") if v.isdigit()]
+        return _form_page(request, user, d, True, picked, status_code=400)
     cols = ", ".join(FIELDS)
     ph = ", ".join(["%s"] * len(FIELDS))
     with db.conn() as c:
-        mid = c.execute(
-            f"INSERT INTO monitors ({cols}, created_by) VALUES ({ph}, %s) RETURNING id",
-            [d[f] for f in FIELDS] + [user["id"]],
-        ).fetchone()["id"]
+        with c.transaction():
+            mid = c.execute(
+                f"INSERT INTO monitors ({cols}, created_by) VALUES ({ph}, %s) RETURNING id",
+                [d[f] for f in FIELDS] + [user["id"]],
+            ).fetchone()["id"]
+            _save_channels(c, mid, form)
+            _ensure_push_token(request, c, mid, d)
+            audit.record(c, user, "create", "monitor", mid, d["name"])
     flash(request, _("Monitor '{name}' created – first results within a minute.", name=d["name"]), "success")
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
+
+
+def _ensure_push_token(request: Request, c, mid: int, d: dict) -> None:
+    """A push monitor gets its URL when it is saved; it is shown once."""
+    if d["probe"] != "push":
+        return
+    token = push.new_token()
+    c.execute("UPDATE monitors SET push_token_hash = %s WHERE id = %s", (hash_token(token), mid))
+    request.session["new_push_url"] = push.push_url(token)
 
 
 def _get_monitor(mid: int) -> dict:
@@ -314,29 +267,91 @@ def _get_monitor(mid: int) -> dict:
 @app.get("/monitors/{mid}")
 def monitor_detail(request: Request, mid: int, user: dict = Depends(current_user)):
     m = _get_monitor(mid)
+    now = datetime.now(UTC)
     with db.conn() as c:
         events = c.execute("SELECT * FROM events WHERE monitor_id = %s ORDER BY time DESC LIMIT 50", (mid,)).fetchall()
         last = c.execute(
             "SELECT * FROM measurements WHERE monitor_id = %s ORDER BY time DESC LIMIT 1", (mid,)
         ).fetchone()
+        notified = [ch["name"] for ch in channels.for_monitor(c, m)]
+        window = maintenance.covering(maintenance.load(c), m, now)
+        links = share.links_for(c, mid)
+        locations = c.execute(
+            """SELECT p.id, p.name, p.last_seen, s.fail_count, s.last_check, s.last_error
+               FROM probes p LEFT JOIN monitor_probe_state s ON s.probe_id = p.id AND s.monitor_id = %s
+               WHERE p.id = ANY(%s) ORDER BY p.id""",
+            (mid, list(m["probe_ids"])),
+        ).fetchall()
+        hop_times = []
+        if m["probe"] == "mtr":
+            hop_times = [r["time"] for r in c.execute(
+                "SELECT DISTINCT time FROM hops WHERE monitor_id = %s AND time > now() - interval '1 day' "
+                "ORDER BY time DESC LIMIT 60", (mid,))]  # fmt: skip
+        acked_by = (
+            c.execute("SELECT username FROM users WHERE id = %s", (m["acked_by"],)).fetchone()
+            if m["acked_by"]
+            else None
+        )
     default_range = "window" if m["mode"] == "scheduled" and m["starts_at"] else "3h"
-    return render(request, "monitor_detail.html", user, m=m, events=events, last=last, default_range=default_range)
+    return render(
+        request,
+        "monitor_detail.html",
+        user,
+        m=m,
+        events=events,
+        last=last,
+        default_range=default_range,
+        channel_names=notified,
+        window=window,
+        muted=bool(m["muted_until"] and m["muted_until"] > now),
+        acked_by=acked_by["username"] if acked_by else None,
+        share_links=links,
+        new_share_link=request.session.pop("new_share_link", None),
+        new_push_url=request.session.pop("new_push_url", None),
+        locations=locations,
+        hop_times=hop_times,
+    )
+
+
+@app.get("/monitors/{mid}/hops")
+def monitor_hops(request: Request, mid: int, t: str = "", probe: int = 1, user: dict = Depends(current_user)):
+    """The traceroute of one round (the latest, or the one at or before ``t``), as an HTML fragment."""
+    _get_monitor(mid)
+    at = datetime.fromisoformat(t) if t else datetime.now(UTC)
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    with db.conn() as c:
+        when = c.execute(
+            "SELECT max(time) AS t FROM hops WHERE monitor_id = %s AND probe_id = %s AND time <= %s",
+            (mid, probe, at),
+        ).fetchone()["t"]
+        hops = (
+            c.execute(
+                "SELECT * FROM hops WHERE monitor_id = %s AND probe_id = %s AND time = %s ORDER BY hop",
+                (mid, probe, when),
+            ).fetchall()
+            if when
+            else []
+        )
+    return templates.TemplateResponse(request, "_hops.html", {"request": request, "hops": hops, "when": when})
 
 
 @app.get("/monitors/{mid}/edit")
 def monitor_edit(request: Request, mid: int, user: dict = Depends(current_user)):
-    return render(request, "monitor_form.html", user, m=_get_monitor(mid), is_new=False)
+    return _form_page(request, user, _get_monitor(mid), False, _picked_channels(mid))
 
 
 @app.post("/monitors/{mid}/edit")
 async def monitor_update(request: Request, mid: int, user: dict = Depends(current_user)):
     old = _get_monitor(mid)
-    d, errors = parse_monitor_form(await request.form())
+    form = await request.form()
+    d, errors = parse_monitor_form(form)
     if errors:
         for e in errors:
             flash(request, e, "error")
         d["id"] = mid
-        return render(request, "monitor_form.html", user, m=d, is_new=False, status_code=400)
+        picked = [int(v) for v in form.getlist("channel_ids") if v.isdigit()]
+        return _form_page(request, user, d, False, picked, status_code=400)
     sets = ", ".join(f"{f} = %s" for f in FIELDS)
     params = [d[f] for f in FIELDS]
     extra = ""
@@ -346,7 +361,12 @@ async def monitor_update(request: Request, mid: int, user: dict = Depends(curren
     if any(d[k] != old[k] for k in ("probe", "host", "port", "url")):
         extra += ", state = 'unknown', fail_count = 0, state_since = NULL"
     with db.conn() as c:
-        c.execute(f"UPDATE monitors SET {sets}, updated_at = now(){extra} WHERE id = %s", params + [mid])
+        with c.transaction():
+            c.execute(f"UPDATE monitors SET {sets}, updated_at = now(){extra} WHERE id = %s", params + [mid])
+            _save_channels(c, mid, form)
+            if old["push_token_hash"] is None:
+                _ensure_push_token(request, c, mid, d)
+            audit.record(c, user, "update", "monitor", mid, d["name"], audit.diff(old, d, FIELDS))
     flash(request, _("Saved. Changes apply on the next round."), "success")
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
 
@@ -359,21 +379,127 @@ def monitor_toggle(request: Request, mid: int, user: dict = Depends(current_user
             (mid,),
         ).fetchone()
     if row:
+        audit.log(user, "resume" if row["enabled"] else "pause", "monitor", mid, row["name"])
         if row["enabled"]:
             flash(request, _("'{name}' resumed.", name=row["name"]), "success")
         else:
             flash(request, _("'{name}' paused.", name=row["name"]), "success")
-    # Go back to the page the button was on (path only, so this can't redirect off-site).
-    return RedirectResponse(safe_next(urlparse(request.headers.get("referer", "")).path), status_code=303)
+    return _back(request)
 
 
 @app.post("/monitors/{mid}/delete")
 def monitor_delete(request: Request, mid: int, user: dict = Depends(current_user)):
     with db.conn() as c:
-        row = c.execute("DELETE FROM monitors WHERE id = %s RETURNING name", (mid,)).fetchone()
+        with c.transaction():
+            row = c.execute("DELETE FROM monitors WHERE id = %s RETURNING name", (mid,)).fetchone()
+            # measurements has no foreign key (see migrations/0001_baseline.sql); rollups expire with retention.
+            c.execute("DELETE FROM measurements WHERE monitor_id = %s", (mid,))
+            c.execute("DELETE FROM hops WHERE monitor_id = %s", (mid,))
+            if row:
+                audit.record(c, user, "delete", "monitor", mid, row["name"])
     if row:
         flash(request, _("Deleted '{name}'.", name=row["name"]), "success")
     return RedirectResponse("/", status_code=303)
+
+
+def _back(request: Request, default: str = "/") -> RedirectResponse:
+    """Back to the page the button was on (path and query only, so this can't redirect off-site)."""
+    ref = urlparse(request.headers.get("referer", ""))
+    target = safe_next(ref.path) if ref.path else default
+    return RedirectResponse(target + (f"?{ref.query}" if ref.query and ref.path else ""), status_code=303)
+
+
+def mute_until(choice: str, now: datetime) -> datetime | None:
+    """'60' / '240' minutes, 'morning' (next 08:00 local time), anything else = unmute."""
+    if choice.isdigit() and 0 < int(choice) <= 60 * 24 * 30:
+        return now + timedelta(minutes=int(choice))
+    if choice == "morning":
+        local_now = now.astimezone(settings.timezone)
+        morning = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
+        if morning <= local_now:
+            morning += timedelta(days=1)
+        return morning
+    return None
+
+
+@app.post("/monitors/{mid}/mute")
+async def monitor_mute(request: Request, mid: int, user: dict = Depends(current_user)):
+    until = mute_until((await request.form()).get("for") or "", datetime.now(UTC))
+    with db.conn() as c:
+        row = c.execute("UPDATE monitors SET muted_until = %s WHERE id = %s RETURNING name", (until, mid)).fetchone()
+        if row:
+            audit.record(c, user, "mute" if until else "unmute", "monitor", mid, row["name"],
+                         {"until": until.isoformat() if until else None})  # fmt: skip
+    if row and until:
+        flash(request, _("'{name}' is muted until {time}.", name=row["name"], time=local_time(until)), "success")
+    elif row:
+        flash(request, _("'{name}' is no longer muted.", name=row["name"]), "success")
+    return _back(request, f"/monitors/{mid}")
+
+
+@app.post("/monitors/{mid}/ack")
+def monitor_ack(request: Request, mid: int, user: dict = Depends(current_user)):
+    with db.conn() as c:
+        row = c.execute(
+            """UPDATE monitors SET acked_at = now(), acked_by = %s
+               WHERE id = %s AND state = 'alert' RETURNING name""",
+            (user["id"], mid),
+        ).fetchone()
+    if row:
+        audit.log(user, "acknowledge", "monitor", mid, row["name"])
+        flash(request, _("Alert on '{name}' acknowledged.", name=row["name"]), "success")
+    return _back(request, f"/monitors/{mid}")
+
+
+BULK_ACTIONS = {"pause", "resume", "delete", "add_tag", "remove_tag", "mute", "unmute"}
+
+
+@app.post("/monitors/bulk")
+async def monitor_bulk(request: Request, user: dict = Depends(current_user)):
+    form = await request.form()
+    ids = sorted({int(v) for v in form.getlist("ids") if v.isdigit()})
+    action = form.get("action") or ""
+    tags = parse_tags(form.get("tag") or "")
+    if not ids or action not in BULK_ACTIONS:
+        flash(request, _("Pick one or more monitors and an action."), "error")
+        return _back(request)
+    if action in ("add_tag", "remove_tag") and not tags:
+        flash(request, _("Type the tag to add or remove."), "error")
+        return _back(request)
+    now = datetime.now(UTC)
+    with db.conn() as c:
+        with c.transaction():
+            if action == "pause":
+                n = c.execute("UPDATE monitors SET enabled = FALSE, updated_at = now() WHERE id = ANY(%s)", (ids,))
+            elif action == "resume":
+                n = c.execute("UPDATE monitors SET enabled = TRUE, updated_at = now() WHERE id = ANY(%s)", (ids,))
+            elif action == "delete":
+                n = c.execute("DELETE FROM monitors WHERE id = ANY(%s)", (ids,))
+                c.execute("DELETE FROM measurements WHERE monitor_id = ANY(%s)", (ids,))
+                c.execute("DELETE FROM hops WHERE monitor_id = ANY(%s)", (ids,))
+            elif action == "add_tag":
+                n = c.execute(
+                    """UPDATE monitors
+                       SET tags = (SELECT array_agg(DISTINCT t ORDER BY t) FROM unnest(tags || %s::text[]) t)
+                       WHERE id = ANY(%s)""",
+                    (tags, ids),
+                )
+            elif action == "remove_tag":
+                n = c.execute(
+                    """UPDATE monitors SET tags = coalesce((SELECT array_agg(t ORDER BY t) FROM unnest(tags) t
+                                                             WHERE NOT t = ANY(%s::text[])), '{}')
+                       WHERE id = ANY(%s)""",
+                    (tags, ids),
+                )
+            elif action == "mute":
+                until = mute_until(form.get("for") or "60", now)
+                n = c.execute("UPDATE monitors SET muted_until = %s WHERE id = ANY(%s)", (until, ids))
+            else:
+                n = c.execute("UPDATE monitors SET muted_until = NULL WHERE id = ANY(%s)", (ids,))
+            audit.record(c, user, action, "monitor", ",".join(map(str, ids)), _("{n} monitor(s)", n=n.rowcount),
+                         {"ids": ids, "tags": tags} if tags else {"ids": ids})  # fmt: skip
+    flash(request, _("Done: {n} monitor(s) changed.", n=n.rowcount), "success")
+    return _back(request)
 
 
 # --------------------------------------------------------------------------- #
@@ -419,7 +545,7 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
         errors.append(_("Pick a valid duration."))
         hours = 8
     try:
-        start = _parse_local_dt(form.get("starts_at")) if form.get("start_mode") == "later" else None
+        start = parse_local_dt(form.get("starts_at")) if form.get("start_mode") == "later" else None
     except ValueError:
         start = None
         errors.append(_("Invalid start time."))
@@ -440,8 +566,9 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
     with db.conn() as c:
         mid = c.execute(
             """INSERT INTO monitors (name, host, probe, port, url, pings, mode, starts_at, ends_at,
-                                     notify_emails, alerts_enabled, loss_threshold, consecutive, notes, created_by)
-               VALUES (%s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s) RETURNING id""",
+                                     notify_emails, alerts_enabled, loss_threshold, consecutive, notes, created_by,
+                                     share_in_summary)
+               VALUES (%s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s, %s) RETURNING id""",
             (
                 name,
                 target["host"],
@@ -455,6 +582,7 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
                 form.get("alerts_enabled") == "on",
                 (form.get("notes") or "").strip(),
                 user["id"],
+                form.get("share_in_summary") == "on",
             ),
         ).fetchone()["id"]
     until = end.astimezone(settings.timezone).strftime("%Y-%m-%d %H:%M")
@@ -469,71 +597,11 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
 # --------------------------------------------------------------------------- #
 # Graph data
 # --------------------------------------------------------------------------- #
-RANGES = {
-    "1h": (timedelta(hours=1), None),
-    "3h": (timedelta(hours=3), None),
-    "12h": (timedelta(hours=12), None),
-    "24h": (timedelta(hours=24), "2 minutes"),
-    "7d": (timedelta(days=7), "15 minutes"),
-    "30d": (timedelta(days=30), "1 hour"),
-    "1y": (timedelta(days=365), "1 day"),
-}
-
-
-def _bucket_for(span: timedelta) -> str | None:
-    for delta, bucket in RANGES.values():
-        if span <= delta:
-            return bucket
-    return "1 day"
-
-
 @app.get("/api/monitors/{mid}/series")
-def series(mid: int, range: str = "3h", user: dict = Depends(current_user)):  # noqa: A002
+def series(mid: int, range: str = "3h", probe: int = 0, user: dict = Depends(current_user)):  # noqa: A002
     m = _get_monitor(mid)
-    now = datetime.now(UTC)
-    if range == "window" and m["starts_at"]:
-        start, end = m["starts_at"], min(m["ends_at"] or now, now)
-        end = max(end, start + timedelta(minutes=5))
-        bucket = _bucket_for(end - start)
-    else:
-        delta, bucket = RANGES.get(range, RANGES["3h"])
-        start, end = now - delta, now
-
     with db.conn() as c:
-        if bucket:
-            rows = c.execute(
-                """SELECT extract(epoch FROM time_bucket(%s::interval, time))::float AS t,
-                          min(min) AS min, avg(p10) AS p10, avg(p25) AS p25, avg(median) AS median,
-                          avg(p75) AS p75, avg(p90) AS p90, max(max) AS max, avg(loss) AS loss
-                   FROM measurements
-                   WHERE monitor_id = %s AND time >= %s AND time <= %s
-                   GROUP BY 1 ORDER BY 1""",
-                (bucket, mid, start, end),
-            ).fetchall()
-        else:
-            rows = c.execute(
-                """SELECT extract(epoch FROM time)::float AS t, min, p10, p25, median, p75, p90, max, loss
-                   FROM measurements
-                   WHERE monitor_id = %s AND time >= %s AND time <= %s ORDER BY time""",
-                (mid, start, end),
-            ).fetchall()
-        stats = c.execute(
-            """SELECT count(*) AS rounds, avg(median) AS avg_median, min(min) AS best,
-                      max(max) AS worst, avg(loss) AS avg_loss,
-                      count(*) FILTER (WHERE loss > 0) AS rounds_with_loss
-               FROM measurements WHERE monitor_id = %s AND time >= %s AND time <= %s""",
-            (mid, start, end),
-        ).fetchone()
-
-    cols = ["t", "min", "p10", "p25", "median", "p75", "p90", "max", "loss"]
-    data = {k: [r[k] for r in rows] for k in cols}
-    return {
-        "start": start.timestamp(),
-        "end": end.timestamp(),
-        "bucket": bucket,
-        "data": data,
-        "stats": stats,
-    }
+        return graph_data.payload(c, m, range, probe or m["probe_ids"][0])
 
 
 # --------------------------------------------------------------------------- #
@@ -564,6 +632,7 @@ async def users_create(request: Request, user: dict = Depends(admin_user)):
                VALUES (%s, %s, %s, %s, TRUE)""",
             (username, email, hash_password(temp), form.get("is_admin") == "on"),
         )
+        audit.record(c, user, "create", "user", None, username, {"admin": form.get("is_admin") == "on"})
     flash(
         request,
         _(
@@ -582,7 +651,11 @@ def users_toggle_admin(request: Request, uid: int, user: dict = Depends(admin_us
         flash(request, _("You can't remove your own admin rights."), "error")
     else:
         with db.conn() as c:
-            c.execute("UPDATE users SET is_admin = NOT is_admin WHERE id = %s", (uid,))
+            row = c.execute("UPDATE users SET is_admin = NOT is_admin WHERE id = %s RETURNING username, is_admin",
+                            (uid,)).fetchone()  # fmt: skip
+            if row:
+                audit.record(c, user, "grant_admin" if row["is_admin"] else "revoke_admin", "user", uid,
+                             row["username"])  # fmt: skip
     return RedirectResponse("/users", status_code=303)
 
 
@@ -595,6 +668,8 @@ def users_toggle_disabled(request: Request, uid: int, user: dict = Depends(admin
         row = c.execute(
             "UPDATE users SET disabled = NOT disabled WHERE id = %s RETURNING username, disabled", (uid,)
         ).fetchone()
+        if row:
+            audit.record(c, user, "disable" if row["disabled"] else "enable", "user", uid, row["username"])
     if row and row["disabled"]:
         flash(request, _("'{username}' is disabled and has been logged out.", username=row["username"]), "success")
     elif row:
@@ -611,6 +686,8 @@ def users_reset(request: Request, uid: int, user: dict = Depends(admin_user)):
                WHERE id = %s AND auth_source = 'local' RETURNING username""",
             (hash_password(temp), uid),
         ).fetchone()
+        if row:
+            audit.record(c, user, "reset_password", "user", uid, row["username"])
     if row:
         flash(
             request,
@@ -626,7 +703,9 @@ def users_delete(request: Request, uid: int, user: dict = Depends(admin_user)):
         flash(request, _("You can't delete yourself."), "error")
     else:
         with db.conn() as c:
-            c.execute("DELETE FROM users WHERE id = %s", (uid,))
+            row = c.execute("DELETE FROM users WHERE id = %s RETURNING username", (uid,)).fetchone()
+            if row:
+                audit.record(c, user, "delete", "user", uid, row["username"])
         flash(request, _("User deleted."), "success")
     return RedirectResponse("/users", status_code=303)
 

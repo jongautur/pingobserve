@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Audit log") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Audit log") }}</h1>
+    <p class="muted">{{ _("Who changed what, through the web or the API. Kept for {n} days.", n=settings.audit_retention_days) }}</p>
+  </div>
+  <a class="btn" href="/settings">{{ _("Back") }}</a>
+</div>
+<form method="get" class="inline-form wrap filters">
+  <select name="type"><option value="">{{ _("Everything") }}</option>{% for t in types %}<option {{ 'selected' if t == type }}>{{ t }}</option>{% endfor %}</select>
+  <input name="user_q" value="{{ user_q }}" placeholder="{{ _('User') }}">
+  <button class="btn small">{{ _("Filter") }}</button>
+</form>
+<table class="table compact">
+  <thead><tr><th>{{ _("Time") }}</th><th>{{ _("User") }}</th><th>{{ _("Action") }}</th><th>{{ _("What") }}</th><th>{{ _("Details") }}</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td class="nowrap">{{ r.time|dt('%Y-%m-%d %H:%M:%S') }}</td>
+      <td>{{ r.username or '–' }}</td>
+      <td>{{ r.action }}</td>
+      <td>{{ r.object_type }}{% if r.object_type == 'monitor' and r.object_id and r.object_id.isdigit() and r.action != 'delete' %} <a href="/monitors/{{ r.object_id }}">{{ r.summary or r.object_id }}</a>{% else %} {{ r.summary }}{% endif %}</td>
+      <td class="mono small">{% if r.details %}{% for k, v in r.details.items() %}<div>{{ k }}: {{ v|tojson }}</div>{% endfor %}{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="muted">{{ _("Nothing recorded yet.") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if more %}<a class="btn" href="?type={{ type }}&user_q={{ user_q|urlencode }}&before={{ rows[-1].id }}">{{ _("Older") }}</a>{% endif %}
+{% endblock %}

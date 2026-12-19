@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Status pages") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Status pages") }}</h1>
+    <p class="muted">{{ _("Pages for customers or colleagues showing whether services are up, with uptime and incidents. Targets are never shown.") }}</p>
+  </div>
+  {% if user.is_admin %}<a class="btn primary" href="/status-pages/new">+ {{ _("New status page") }}</a>{% endif %}
+</div>
+{% if pages %}
+<table class="table">
+  <thead><tr><th>{{ _("Title") }}</th><th>{{ _("Address") }}</th><th>{{ _("Rows") }}</th><th>{{ _("Incidents") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for p in pages %}
+    <tr>
+      <td><a href="/status-pages/{{ p.id }}">{{ p.title }}</a>{% if not p.public %} <span class="badge b-paused">{{ _("login only") }}</span>{% endif %}</td>
+      <td class="mono"><a href="/status/{{ p.slug }}" target="_blank" rel="noopener">/status/{{ p.slug }}</a></td>
+      <td>{{ p.entries }}</td>
+      <td>{% if p.open_incidents %}<span class="badge b-alert">{{ _("{n} open", n=p.open_incidents) }}</span>{% else %}–{% endif %}</td>
+      <td class="right">{% if user.is_admin %}<form method="post" action="/status-pages/{{ p.id }}/delete" data-confirm="{{ _('Delete this status page and its incidents?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="card empty"><p>{{ _("No status pages yet.") }}</p></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Database pool + schema. Schema is created idempotently on startup."""
+"""Database pool and startup setup: migrations, TimescaleDB policies, default admin."""
 
 import logging
 
@@ -7,97 +7,21 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from .config import settings
-from .security import hash_password
+from .migrate import LOCK_ID, migrate
+from .security import hash_password, hash_token, local_probe_token
 
 log = logging.getLogger(__name__)
 
 pool: ConnectionPool | None = None
 
-SCHEMA = """
-CREATE EXTENSION IF NOT EXISTS timescaledb;
-
-CREATE TABLE IF NOT EXISTS users (
-    id                    SERIAL PRIMARY KEY,
-    username              TEXT UNIQUE NOT NULL,
-    email                 TEXT NOT NULL DEFAULT '',
-    password_hash         TEXT,
-    is_admin              BOOLEAN NOT NULL DEFAULT FALSE,
-    must_change_password  BOOLEAN NOT NULL DEFAULT FALSE,
-    auth_source           TEXT NOT NULL DEFAULT 'local',
-    oidc_sub              TEXT UNIQUE,
-    created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_login            TIMESTAMPTZ
-);
-
-CREATE TABLE IF NOT EXISTS monitors (
-    id                 SERIAL PRIMARY KEY,
-    name               TEXT NOT NULL,
-    host               TEXT NOT NULL,
-    probe              TEXT NOT NULL DEFAULT 'ping',
-    interval_s         INT NOT NULL DEFAULT 60,
-    pings              INT NOT NULL DEFAULT 20,
-    enabled            BOOLEAN NOT NULL DEFAULT TRUE,
-    mode               TEXT NOT NULL DEFAULT 'continuous',   -- continuous | scheduled
-    starts_at          TIMESTAMPTZ,
-    ends_at            TIMESTAMPTZ,
-    summary_sent       BOOLEAN NOT NULL DEFAULT FALSE,
-    notify_emails      TEXT NOT NULL DEFAULT '',
-    alerts_enabled     BOOLEAN NOT NULL DEFAULT TRUE,       -- email on alert/recovery
-    loss_threshold     REAL,            -- percent, NULL = off
-    latency_threshold  REAL,            -- ms (median), NULL = off
-    consecutive        INT NOT NULL DEFAULT 3,
-    notes              TEXT NOT NULL DEFAULT '',
-    state              TEXT NOT NULL DEFAULT 'unknown',     -- unknown | ok | alert
-    state_since        TIMESTAMPTZ,
-    fail_count         INT NOT NULL DEFAULT 0,
-    last_check         TIMESTAMPTZ,
-    created_by         INT REFERENCES users(id) ON DELETE SET NULL,
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS measurements (
-    time        TIMESTAMPTZ NOT NULL,
-    monitor_id  INT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
-    sent        SMALLINT NOT NULL,
-    received    SMALLINT NOT NULL,
-    loss        REAL NOT NULL,
-    min         REAL,
-    p10         REAL,
-    p25         REAL,
-    median      REAL,
-    p75         REAL,
-    p90         REAL,
-    max         REAL,
-    avg         REAL,
-    rtts        REAL[]
-);
-SELECT create_hypertable('measurements', 'time', if_not_exists => TRUE);
-CREATE INDEX IF NOT EXISTS measurements_monitor_time ON measurements (monitor_id, time DESC);
-
-CREATE TABLE IF NOT EXISTS events (
-    id          BIGSERIAL PRIMARY KEY,
-    time        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    monitor_id  INT REFERENCES monitors(id) ON DELETE CASCADE,
-    kind        TEXT NOT NULL,      -- alert | recovery | summary | info
-    message     TEXT NOT NULL,
-    emailed     BOOLEAN NOT NULL DEFAULT FALSE
-);
-CREATE INDEX IF NOT EXISTS events_monitor_time ON events (monitor_id, time DESC);
-
--- v0.2: TCP and HTTP probes. Added with ALTER so existing installs upgrade in place.
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS port            INT;                          -- tcp
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS url             TEXT;                         -- http
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS http_method     TEXT NOT NULL DEFAULT 'GET';
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS expected_status TEXT NOT NULL DEFAULT '200-399';
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS http_keyword    TEXT NOT NULL DEFAULT '';
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS verify_tls      BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE monitors ADD COLUMN IF NOT EXISTS timeout_ms      INT NOT NULL DEFAULT 5000;    -- tcp + http
-ALTER TABLE measurements ADD COLUMN IF NOT EXISTS detail      TEXT;  -- why attempts failed, e.g. "HTTP 503"
-
--- v0.3: disabled users can't log in and are logged out immediately.
-ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE;
-"""
+# Rollup levels: view, bucket size, how far back each refresh looks (late results from probes that
+# were offline get picked up within this window), how often it refreshes.
+ROLLUPS = [
+    ("measurements_5m", "5 minutes", "3 days", "5 minutes"),
+    ("measurements_1h", "1 hour", "4 days", "30 minutes"),
+    ("measurements_1d", "1 day", "8 days", "6 hours"),
+]
+ROLLUP_5M_MIN_DAYS = 90  # 5-minute rollups are kept at least this long (and never shorter than raw data)
 
 
 def init_pool() -> None:
@@ -119,24 +43,71 @@ def conn():
     return pool.connection()
 
 
+def sync_policies(c) -> None:
+    """Apply refresh, compression and retention schedules from the current settings.
+
+    Re-created on every start, so changing e.g. RAW_RETENTION_DAYS takes effect after a restart."""
+    raw_days = settings.raw_retention_days
+    keep = {
+        "measurements": raw_days,
+        "measurements_5m": max(ROLLUP_5M_MIN_DAYS, raw_days),
+        "measurements_1h": max(ROLLUP_5M_MIN_DAYS, settings.rollup_retention_days),
+        "measurements_1d": max(ROLLUP_5M_MIN_DAYS, settings.rollup_retention_days),
+        "hops": raw_days,
+    }
+    compress = {
+        "measurements": settings.compress_after_days,
+        "measurements_5m": 7,
+        "measurements_1h": 14,
+        "measurements_1d": 30,
+        "hops": settings.compress_after_days,
+    }
+    for rel in keep:
+        c.execute("SELECT remove_retention_policy(%s, if_exists => TRUE)", (rel,))
+        c.execute("SELECT remove_compression_policy(%s, if_exists => TRUE)", (rel,))
+        c.execute(
+            "SELECT add_retention_policy(%s, drop_after => make_interval(days => %s))",
+            (rel, keep[rel]),
+        )
+        c.execute(
+            "SELECT add_compression_policy(%s, compress_after => make_interval(days => %s))",
+            (rel, compress[rel]),
+        )
+    for view, bucket, start_offset, every in ROLLUPS:
+        c.execute("SELECT remove_continuous_aggregate_policy(%s, if_exists => TRUE)", (view,))
+        c.execute(
+            """SELECT add_continuous_aggregate_policy(%s, start_offset => %s::interval,
+                      end_offset => %s::interval, schedule_interval => %s::interval)""",
+            (view, start_offset, bucket, every),
+        )
+
+
+def seed_admin(c) -> None:
+    n = c.execute("SELECT count(*) AS n FROM users").fetchone()["n"]
+    if n == 0:
+        c.execute(
+            """INSERT INTO users (username, password_hash, is_admin, must_change_password)
+               VALUES (%s, %s, TRUE, TRUE)""",
+            (settings.default_admin_user, hash_password(settings.default_admin_password)),
+        )
+        log.warning(
+            "Created default admin user '%s' – you will be asked to change the password on first login",
+            settings.default_admin_user,
+        )
+
+
 def init_schema() -> None:
-    """Create tables (safe to run from web and worker at the same time)."""
+    """Migrate the schema, apply storage policies and create the first admin.
+
+    Safe to run from several processes at once: they take turns on an advisory lock."""
+    migrate(settings.database_url)
     with conn() as c:
         with c.transaction():
-            c.execute("SELECT pg_advisory_xact_lock(4242)")
-            c.execute(SCHEMA)
+            c.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
+            sync_policies(c)
+            seed_admin(c)
+            # The built-in probe's token follows SECRET_KEY (see security.local_probe_token).
             c.execute(
-                "SELECT add_retention_policy('measurements', "
-                f"INTERVAL '{int(settings.retention_days)} days', if_not_exists => TRUE)"
+                "UPDATE probes SET token_hash = %s WHERE id = 1 AND token_hash IS DISTINCT FROM %s",
+                (hash_token(local_probe_token(settings.secret_key)),) * 2,
             )
-            n = c.execute("SELECT count(*) AS n FROM users").fetchone()["n"]
-            if n == 0:
-                c.execute(
-                    """INSERT INTO users (username, password_hash, is_admin, must_change_password)
-                       VALUES (%s, %s, TRUE, TRUE)""",
-                    (settings.default_admin_user, hash_password(settings.default_admin_password)),
-                )
-                log.warning(
-                    "Created default admin user '%s' – you will be asked to change the password on first login",
-                    settings.default_admin_user,
-                )

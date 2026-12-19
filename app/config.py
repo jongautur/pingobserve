@@ -21,7 +21,11 @@ class Settings:
     base_url = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
     secure_cookies = _bool("SECURE_COOKIES", False)
     timezone = ZoneInfo(os.getenv("APP_TIMEZONE", "UTC"))
-    retention_days = int(os.getenv("RETENTION_DAYS", "180"))
+    # Storage. Raw rounds serve short graph ranges; pre-computed rollups (5 min, 1 h, 1 day) serve the rest.
+    # RETENTION_DAYS is the pre-0.4 name for RAW_RETENTION_DAYS and still works.
+    raw_retention_days = int(os.getenv("RAW_RETENTION_DAYS") or os.getenv("RETENTION_DAYS") or "30")
+    rollup_retention_days = int(os.getenv("ROLLUP_RETENTION_DAYS", "730"))
+    compress_after_days = int(os.getenv("COMPRESS_AFTER_DAYS", "7"))
     # UI language when the browser doesn't ask for a supported one; also used for emails
     default_language = os.getenv("DEFAULT_LANGUAGE", "en")
     # AGPL §13: users interacting over the network must be offered the source code.
@@ -60,6 +64,21 @@ class Settings:
     fping_concurrency = int(os.getenv("FPING_CONCURRENCY", "32"))
     # Max simultaneous TCP/HTTP attempts across all monitors
     probe_concurrency = int(os.getenv("PROBE_CONCURRENCY", "200"))
+
+    # Probe process (python -m app probe). The built-in probe only needs PROBE_SERVER_URL;
+    # a remote probe also needs the PROBE_TOKEN it was given when it was registered.
+    probe_server_url = os.getenv("PROBE_SERVER_URL", "http://web:8000")
+    probe_token = os.getenv("PROBE_TOKEN", "")
+    probe_sync_seconds = float(os.getenv("PROBE_SYNC_SECONDS", "2"))
+    # Rounds kept in memory while the server can't be reached: 250,000 is about 4 hours of
+    # 1,000 monitors at one round a minute, or 2 days of 100. Roughly 1 KB of memory per round.
+    probe_buffer = int(os.getenv("PROBE_BUFFER", "250000"))
+    audit_retention_days = int(os.getenv("AUDIT_RETENTION_DAYS", "365"))
+    # Keep unsent rounds in this file too, so they survive a restart of the probe.
+    probe_buffer_file = os.getenv("PROBE_BUFFER_FILE", "")
+    # Pull mode: the server calls the probe on this address (host:port), with this secret.
+    probe_listen = os.getenv("PROBE_LISTEN", "")
+    probe_pull_secret = os.getenv("PROBE_PULL_SECRET", "")
 
     @property
     def oidc_enabled(self) -> bool:

@@ -1,7 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Settings") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head"><h1>{{ _("Settings") }}</h1></div>
+<div class="page-head">
+  <h1>{{ _("Settings") }}</h1>
+  <div class="actions">
+    <a class="btn" href="/settings/channels">{{ _("Notification channels") }}</a>
+    <a class="btn" href="/settings/probes">{{ _("Probes") }}</a>
+    <a class="btn" href="/settings/tokens">{{ _("API tokens") }}</a>
+    <a class="btn" href="/settings/audit">{{ _("Audit log") }}</a>
+  </div>
+</div>
 <p class="muted">{{ _("System settings are read from environment variables (.env). Restart the containers after changing them.") }}</p>
 
 <div class="grid2">
@@ -39,7 +47,9 @@
       <li><span>Base URL</span><b class="mono">{{ settings.base_url }}</b></li>
       <li><span>{{ _("Time zone") }}</span><b>{{ settings.timezone.key }}</b></li>
       <li><span>{{ _("Default language") }}</span><b>{{ languages.get(settings.default_language, settings.default_language) }}</b></li>
-      <li><span>{{ _("Data retention") }}</span><b>{{ _("{days} days", days=settings.retention_days) }}</b></li>
+      <li><span>{{ _("Raw data retention") }}</span><b>{{ _("{days} days", days=settings.raw_retention_days) }}</b></li>
+      <li><span>{{ _("Rollup retention (graphs over longer ranges)") }}</span><b>{{ _("{days} days", days=settings.rollup_retention_days) }}</b></li>
+      <li><span>{{ _("Compress data older than") }}</span><b>{{ _("{days} days", days=settings.compress_after_days) }}</b></li>
     </ul>
   </div>
 </div>

@@ -3,6 +3,76 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] – 0.4.0
+
+### Breaking
+- **The `worker` service is replaced by `core` and `probe`** (`python -m app core` / `python -m app probe`).
+  Both Compose files and `deploy/deploy.sh` are updated; a custom setup needs the same change.
+- **0.4 starts from an empty database.** A database created by 0.3 or earlier is refused at startup with a clear message;
+  there is no in-place upgrade. Monitors carry over with `scripts/export-0.3-monitors.sql` and Monitors → Import;
+  see [docs/upgrading.md](docs/upgrading.md) for the switch with `deploy/`.
+- Raw rounds are now kept for 30 days by default (`RAW_RETENTION_DAYS`, was `RETENTION_DAYS` = 180).
+  Longer and older graph ranges come from rollups that are kept for 2 years. `RETENTION_DAYS` still works as the old name.
+
+### Added
+- **Tags.** Monitors get free-form tags (`core`, `customer:acme`, `pop:rvk`). The dashboard filters by tag, status
+  (including muted and in maintenance) and text, and the filter lives in the URL so it can be bookmarked.
+- **Bulk actions** on selected monitors: pause, resume, mute, add or remove a tag, delete.
+- **Bulk import** from CSV (with or without a header) or a SmokePing `Targets` file, with a preview that shows what
+  will be created, what already exists and which rows have errors. SmokePing sections become tags.
+- **Notification channels:** email lists, generic webhooks (JSON, optionally signed with HMAC-SHA256), Slack and
+  Microsoft Teams. A channel gets all monitors, monitors with certain tags, or monitors picked one by one, and has a
+  test button.
+- **Maintenance windows,** one-off or repeating daily or weekly at the same local time, for all monitors, tags or
+  picked monitors. Rounds are still measured, but nothing is sent and uptime ignores them; graphs shade the periods.
+  An alert that is still on when maintenance ends is sent then.
+- **Mute** a monitor for 1 hour, 4 hours, until 08:00 or a week, and **acknowledge** an alert. A recovery is only
+  announced if the alert was.
+- Graphs show uptime for the range.
+- **Share links:** a read-only link to one monitor's graph that works without logging in, for a fixed period
+  (a quick watch's window, the last 24 hours or 7 days) or live, valid 1–90 days, with an optional note and the
+  target hidden if wanted. Links can be revoked and show how often they were opened. A quick watch can put such a
+  link in its summary email, to forward to the customer.
+- **Status pages** in the style of Uptime Kuma: groups of rows, each a monitor or all monitors with a tag shown as
+  one, with current state, uptime over 24 hours to 90 days, a bar per day, an optional latency line, incidents with
+  updates and upcoming maintenance. Targets are never shown. Public or login-only, cached for 30 seconds,
+  also as JSON, with status and uptime badges (SVG) for each row.
+- **Remote probes:** add measuring locations in Settings → Probes (token shown once, status, version and monitor
+  count), run the image there as `probe`, and pick per monitor where it is measured from. Each location keeps its own
+  alert count; a monitor alerts when a set number of locations see a problem at once, and the alert names them.
+  The graph switches between locations. Admins hear when a probe goes silent and when it is back.
+- **Pull mode** for probes the server can reach but that can't reach the server (`PROBE_LISTEN`, `PROBE_PULL_SECRET`):
+  the core process brings config and takes results, and rounds are only dropped once stored.
+- Probes can keep unsent rounds on disk (`PROBE_BUFFER_FILE`), so a restart loses nothing.
+- **New monitor types:** DNS (query time, record type, server, expected answer), TLS certificate (handshake time,
+  alert N days before expiry), ping + traceroute (MTR, with loss and latency per hop shown under the graph), and push
+  (heartbeat URL for jobs and devices, with optional status, message and time). HTTP checks can require a JSON field
+  to have a value. Probe types are plugins (`probes.register`).
+- **JSON API** at `/api/v1` (monitors, graphs, events, probes) with OpenAPI docs at `/api/v1/docs`, and **API tokens**
+  (read or write) in Settings → API tokens.
+- **Prometheus metrics** at `/metrics`.
+- **Audit log** of changes made in the UI and through the API, in Settings → Audit log (`AUDIT_RETENTION_DAYS`).
+- A load test (`scripts/loadtest.py`) runs in CI.
+- Docs: remote probes, the API, backup and restore, upgrading.
+- **Separate roles: web, core and probe**, all from one image.
+  - Probes need no database: they fetch their monitors from web (ETag, so unchanged config costs a 304) and send
+    results back in batches with a token. They keep measuring and buffer results while web is unreachable.
+  - Alerts are evaluated as results arrive, in the same transaction that stores them. Rounds a probe sends twice
+    are ignored, and late rounds are stored without moving the alert state.
+  - Notifications go through an outbox table and are retried with backoff for about 8 hours.
+  - Several core processes can run; one leads through a Postgres advisory lock and a standby takes over within seconds.
+- Versioned schema migrations (`app/migrations/NNNN_name.sql`), applied at startup under a lock, one transaction each.
+  A database from a newer version is refused instead of being silently used.
+- TimescaleDB rollups at 5 minutes, 1 hour and 1 day. Graphs over 7 days, 30 days and a year read these instead of
+  averaging raw rounds on every request, and a quick watch older than the raw retention still has its graph.
+- Compression of raw rounds and rollups (`COMPRESS_AFTER_DAYS`, default 7), with `ROLLUP_RETENTION_DAYS` for the rollups.
+- Every round records which probe took it and whether it passed the monitor's thresholds.
+- The graph API reports uptime for the range.
+- Database tests against a real TimescaleDB in CI.
+
+### Changed
+- The dashboard reads each monitor's latest result from the monitor itself instead of scanning measurements.
+
 ## [0.3.0] – 2026-12-17
 
 ### Added

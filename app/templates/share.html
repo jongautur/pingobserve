@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ m.name }} · Ping Observe{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css"><meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ m.name }}</h1>
+    <div class="muted">
+      {% if link.show_target %}<span class="probe-tag">{{ m.probe|upper }}</span> <span class="mono">{{ display_target(m) }}</span> · {% endif %}
+      {{ _("{attempts} attempts every {interval}s", attempts=m.pings, interval=m.interval_s) }}
+      {% if fixed %} · {{ link.period_start|dt }} → {{ link.period_end|dt }}{% endif %}
+    </div>
+    {% if link.note %}<p class="notes">{{ link.note }}</p>{% endif %}
+  </div>
+  <div class="muted small">{{ _("Shared read-only link, valid until {time}", time=link.expires_at|dt) }}</div>
+</div>
+
+<div class="card">
+  <div class="chart-head">
+    {% if not fixed %}
+    <div class="seg" id="ranges">
+      {% for r in ranges %}<button data-range="{{ r }}">{{ r }}</button>{% endfor %}
+    </div>
+    {% else %}<span id="ranges"></span>{% endif %}
+    <div class="legend-note">
+      <span class="sw sw-med"></span> {{ _("median") }}
+      <span class="sw sw-smoke"></span> {{ _("spread (min–max, 10–90%, 25–75%)") }}
+      <span class="sw sw-loss"></span> {{ _("loss %") }}
+      <span class="sw sw-maint"></span> {{ _("maintenance") }}
+    </div>
+  </div>
+  <div id="chart" data-monitor="{{ m.id }}" data-range="24h" data-series-url="/s/{{ token }}/series"
+       data-i18n='{{ {"rounds": _("Rounds"), "avg_median": _("Avg median"), "best": _("Best"), "worst": _("Worst"), "avg_loss": _("Avg loss"), "rounds_with_loss": _("Rounds with loss"), "uptime": _("Uptime"), "median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>
+  <div class="stats" id="stats"></div>
+</div>
+<p class="muted small">{{ _("Each round makes N attempts (one per second) and records median, spread and the share of failed attempts (loss).") }}</p>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/uPlot.iife.min.js"></script>
+<script src="/static/chart.js"></script>
+{% endblock %}

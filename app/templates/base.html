@@ -15,6 +15,8 @@
   <nav>
     <a href="/" class="{{ 'active' if request.url.path == '/' }}">{{ _("Monitors") }}</a>
     <a href="/watch" class="{{ 'active' if request.url.path == '/watch' }}">{{ _("Quick watch") }}</a>
+    <a href="/maintenance" class="{{ 'active' if request.url.path.startswith('/maintenance') }}">{{ _("Maintenance") }}</a>
+    <a href="/status-pages" class="{{ 'active' if request.url.path.startswith('/status-pages') }}">{{ _("Status pages") }}</a>
     {% if user.is_admin %}
       <a href="/users" class="{{ 'active' if request.url.path.startswith('/users') }}">{{ _("Users") }}</a>
       <a href="/settings" class="{{ 'active' if request.url.path.startswith('/settings') }}">{{ _("Settings") }}</a>

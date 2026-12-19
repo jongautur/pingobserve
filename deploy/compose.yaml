@@ -29,9 +29,18 @@ services:
       retries: 6
       start_period: 20s
 
-  worker:
+  core:
     <<: *app
-    command: ["python", "-m", "app.worker"]
+    command: ["python", "-m", "app", "core"]
+    security_opt: ["no-new-privileges:true"]
+
+  probe:
+    <<: *app
+    command: ["python", "-m", "app", "probe"]
+    environment:
+      PROBE_SERVER_URL: http://web:8000
+    depends_on:
+      web: { condition: service_healthy }
     # fping gets CAP_NET_RAW from a file capability, so no-new-privileges must stay off here.
     cap_add: ["NET_RAW"]
 

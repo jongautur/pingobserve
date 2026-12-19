@@ -4,31 +4,88 @@
 <div class="page-head">
   <h1>{{ _("Monitors") }}</h1>
   <div class="actions">
-    <input type="search" id="filter" placeholder="{{ _('Filter…') }}" autocomplete="off">
+    <a class="btn" href="/monitors/import">{{ _("Import") }}</a>
     <a class="btn" href="/watch">{{ _("Quick watch") }}</a>
     <a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a>
   </div>
 </div>
 
-<div id="monitors" hx-get="/" hx-trigger="every 15s" hx-swap="innerHTML">
-  {% include "_monitor_table.html" %}
+<form method="get" action="/" class="filters" id="filters">
+  <input type="search" name="q" id="filter" value="{{ filters.q }}" placeholder="{{ _('Filter by name, target, notes or tag…') }}" autocomplete="off">
+  <select name="state" onchange="this.form.submit()">
+    <option value="">{{ _("Any status") }}</option>
+    {% for v, label in [('alert', _('alert')), ('ok', _('ok')), ('unknown', _('unknown')), ('paused', _('paused')), ('pending', _('pending')), ('finished', _('finished')), ('muted', _('muted')), ('maintenance', _('in maintenance'))] %}
+      <option value="{{ v }}" {{ 'selected' if filters.state == v }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <input type="hidden" name="tag" value="{{ filters.tag }}">
+  {% if filters.q or filters.state or filters.tag %}<a class="btn small" href="/">{{ _("Clear") }}</a>{% endif %}
+</form>
+{% if all_tags %}
+<div class="tag-row">
+  {% for t, n in all_tags %}
+    {% set on = filters.tag == t %}
+    <a class="tag {{ 'on' if on }}" href="/?{{ {'q': filters.q, 'state': filters.state, 'tag': '' if on else t}|urlencode }}">{{ t }} <span class="muted">{{ n }}</span></a>
+  {% endfor %}
 </div>
+{% endif %}
+
+<form method="post" action="/monitors/bulk" id="bulk">
+  <div class="bulk-bar" hidden>
+    <span id="bulk-count"></span>
+    <select name="action" id="bulk-action">
+      <option value="pause">{{ _("Pause") }}</option>
+      <option value="resume">{{ _("Resume") }}</option>
+      <option value="mute">{{ _("Mute for 1 hour") }}</option>
+      <option value="unmute">{{ _("Unmute") }}</option>
+      <option value="add_tag">{{ _("Add tag…") }}</option>
+      <option value="remove_tag">{{ _("Remove tag…") }}</option>
+      <option value="delete">{{ _("Delete") }}</option>
+    </select>
+    <input name="tag" id="bulk-tag" placeholder="{{ _('tag') }}" hidden>
+    <input type="hidden" name="for" value="60">
+    <button class="btn small primary">{{ _("Apply") }}</button>
+  </div>
+  <div id="monitors" hx-get="/?{{ request.url.query }}" hx-trigger="every 15s [!document.querySelector('#monitors input:checked')]" hx-swap="innerHTML">
+    {% include "_monitor_table.html" %}
+  </div>
+</form>
 {% endblock %}
 
 {% block scripts %}
 <script>
   const filter = document.getElementById('filter');
+  // Instant filtering of what is shown; the server applies the same filter on Enter (and in the URL).
   function applyFilter() {
-    const q = filter.value.trim().toLowerCase();
+    const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     document.querySelectorAll('#monitors tbody tr[data-search]').forEach(tr => {
-      tr.style.display = !q || tr.dataset.search.includes(q) ? '' : 'none';
+      tr.style.display = words.every(w => tr.dataset.search.includes(w)) ? '' : 'none';
     });
   }
   filter.addEventListener('input', applyFilter);
-  document.body.addEventListener('htmx:afterSwap', applyFilter);
+  document.body.addEventListener('htmx:afterSwap', () => { applyFilter(); syncBulk(); });
+
+  const bar = document.querySelector('.bulk-bar');
+  const action = document.getElementById('bulk-action');
+  const tagInput = document.getElementById('bulk-tag');
+  function syncBulk() {
+    const n = document.querySelectorAll('#monitors input[name=ids]:checked').length;
+    bar.hidden = n === 0;
+    document.getElementById('bulk-count').textContent = {{ _("{n} selected")|tojson }}.replace('{n}', n);
+    tagInput.hidden = !['add_tag', 'remove_tag'].includes(action.value);
+  }
+  document.addEventListener('change', e => {
+    if (e.target.id === 'check-all') {
+      document.querySelectorAll('#monitors tbody tr:not([style*="none"]) input[name=ids]').forEach(c => { c.checked = e.target.checked; });
+    }
+    syncBulk();
+  });
+  document.getElementById('bulk').addEventListener('submit', e => {
+    if (action.value === 'delete' && !confirm({{ _("Delete the selected monitors and all their data?")|tojson }})) e.preventDefault();
+  });
   document.addEventListener('click', e => {
     const tr = e.target.closest('tr[data-href]');
-    if (tr && !e.target.closest('a,button,form')) location.href = tr.dataset.href;
+    if (tr && !e.target.closest('a,button,form,input,label')) location.href = tr.dataset.href;
   });
 </script>
 {% endblock %}
