@@ -21,7 +21,11 @@ class Settings:
     base_url = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
     secure_cookies = _bool("SECURE_COOKIES", False)
     timezone = ZoneInfo(os.getenv("APP_TIMEZONE", "UTC"))
-    retention_days = int(os.getenv("RETENTION_DAYS", "180"))
+    # Storage. Raw rounds serve short graph ranges; pre-computed rollups (5 min, 1 h, 1 day) serve the rest.
+    # RETENTION_DAYS is the pre-0.4 name for RAW_RETENTION_DAYS and still works.
+    raw_retention_days = int(os.getenv("RAW_RETENTION_DAYS") or os.getenv("RETENTION_DAYS") or "30")
+    rollup_retention_days = int(os.getenv("ROLLUP_RETENTION_DAYS", "730"))
+    compress_after_days = int(os.getenv("COMPRESS_AFTER_DAYS", "7"))
     # UI language when the browser doesn't ask for a supported one; also used for emails
     default_language = os.getenv("DEFAULT_LANGUAGE", "en")
     # AGPL §13: users interacting over the network must be offered the source code.

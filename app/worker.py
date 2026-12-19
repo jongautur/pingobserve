@@ -21,6 +21,7 @@ from .probes import display_target, ping_many, probe_monitor, summarize
 log = logging.getLogger("pingobserve.worker")
 
 TICK_SECONDS = 2
+LOCAL_PROBE_ID = 1  # the probe built into this server (see migrations/0001_baseline.sql)
 
 
 def fmt_ms(v) -> str:
@@ -96,16 +97,24 @@ def store_and_evaluate(monitors: list[dict], results: dict, ts: datetime) -> lis
                 if res is None:
                     continue
                 s = summarize(res)
+                # Lock the row so a concurrent UI edit can't race the state machine.
+                cur = c.execute("SELECT * FROM monitors WHERE id = %s FOR UPDATE", (m["id"],)).fetchone()
+                if cur is None:  # deleted meanwhile
+                    continue
+                reasons = evaluate(cur, s)
                 c.execute(
                     """INSERT INTO measurements
-                       (time, monitor_id, sent, received, loss, min, p10, p25, median, p75, p90, max, avg, rtts, detail)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       (time, monitor_id, probe_id, sent, received, loss, ok,
+                        min, p10, p25, median, p75, p90, max, avg, rtts, detail)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (
                         ts,
                         m["id"],
+                        LOCAL_PROBE_ID,
                         s["sent"],
                         s["received"],
                         s["loss"],
+                        not reasons,
                         s["min"],
                         s["p10"],
                         s["p25"],
@@ -119,11 +128,6 @@ def store_and_evaluate(monitors: list[dict], results: dict, ts: datetime) -> lis
                     ),
                 )
 
-                # Lock the row so a concurrent UI edit can't race the state machine.
-                cur = c.execute("SELECT * FROM monitors WHERE id = %s FOR UPDATE", (m["id"],)).fetchone()
-                if cur is None:  # deleted meanwhile
-                    continue
-                reasons = evaluate(cur, s)
                 state, fail_count, since = cur["state"], cur["fail_count"], cur["state_since"]
 
                 if reasons:
@@ -142,9 +146,10 @@ def store_and_evaluate(monitors: list[dict], results: dict, ts: datetime) -> lis
                         state, since = "ok", ts
 
                 c.execute(
-                    """UPDATE monitors SET state=%s, fail_count=%s, state_since=%s, last_check=%s
+                    """UPDATE monitors SET state=%s, fail_count=%s, state_since=%s,
+                              last_check=%s, last_median=%s, last_loss=%s
                        WHERE id=%s""",
-                    (state, fail_count, since, ts, m["id"]),
+                    (state, fail_count, since, ts, s["median"], s["loss"], m["id"]),
                 )
     return [o for o in outbox if o]
 

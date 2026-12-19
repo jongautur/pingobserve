@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] – 0.4.0
+
+### Breaking
+- **0.4 starts from an empty database.** A database created by 0.3 or earlier is refused at startup with a clear message;
+  there is no upgrade path. Monitors have to be added again.
+- Raw rounds are now kept for 30 days by default (`RAW_RETENTION_DAYS`, was `RETENTION_DAYS` = 180).
+  Longer and older graph ranges come from rollups that are kept for 2 years. `RETENTION_DAYS` still works as the old name.
+
+### Added
+- Versioned schema migrations (`app/migrations/NNNN_name.sql`), applied at startup under a lock, one transaction each.
+  A database from a newer version is refused instead of being silently used.
+- TimescaleDB rollups at 5 minutes, 1 hour and 1 day. Graphs over 7 days, 30 days and a year read these instead of
+  averaging raw rounds on every request, and a quick watch older than the raw retention still has its graph.
+- Compression of raw rounds and rollups (`COMPRESS_AFTER_DAYS`, default 7), with `ROLLUP_RETENTION_DAYS` for the rollups.
+- Every round records which probe took it (the built-in probe for now; groundwork for remote probes)
+  and whether it passed the monitor's thresholds (groundwork for uptime and status pages).
+- The graph API reports uptime for the range.
+- Database tests against a real TimescaleDB in CI.
+
+### Changed
+- The dashboard reads each monitor's latest result from the monitor itself instead of scanning measurements.
+
 ## [0.3.0] – 2026-12-17
 
 ### Added

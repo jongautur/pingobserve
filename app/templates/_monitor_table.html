@@ -27,7 +27,7 @@
       </td>
       <td class="num">{{ m.last_median|ms }}</td>
       <td class="num {{ 'bad' if m.last_loss and m.last_loss > 0 }}">{% if m.last_loss is not none %}{{ '%.0f'|format(m.last_loss) }}%{% else %}–{% endif %}</td>
-      <td class="muted">{{ m.last_time|ago }}</td>
+      <td class="muted">{{ m.last_check|ago }}</td>
       <td class="right">
         <form method="post" action="/monitors/{{ m.id }}/toggle">
           <button class="btn small">{{ _("Pause") if m.enabled else _("Resume") }}</button>

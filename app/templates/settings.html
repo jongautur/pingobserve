@@ -39,7 +39,9 @@
       <li><span>Base URL</span><b class="mono">{{ settings.base_url }}</b></li>
       <li><span>{{ _("Time zone") }}</span><b>{{ settings.timezone.key }}</b></li>
       <li><span>{{ _("Default language") }}</span><b>{{ languages.get(settings.default_language, settings.default_language) }}</b></li>
-      <li><span>{{ _("Data retention") }}</span><b>{{ _("{days} days", days=settings.retention_days) }}</b></li>
+      <li><span>{{ _("Raw data retention") }}</span><b>{{ _("{days} days", days=settings.raw_retention_days) }}</b></li>
+      <li><span>{{ _("Rollup retention (graphs over longer ranges)") }}</span><b>{{ _("{days} days", days=settings.rollup_retention_days) }}</b></li>
+      <li><span>{{ _("Compress data older than") }}</span><b>{{ _("{days} days", days=settings.compress_after_days) }}</b></li>
     </ul>
   </div>
 </div>

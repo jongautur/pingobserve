@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__, db
+from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
@@ -98,15 +99,7 @@ def change_language(code: str, next_url: str | None = Query(None, alias="next"))
 # --------------------------------------------------------------------------- #
 def _monitor_rows() -> list[dict]:
     with db.conn() as c:
-        return c.execute(
-            """SELECT m.*, l.time AS last_time, l.median AS last_median, l.loss AS last_loss
-               FROM monitors m
-               LEFT JOIN LATERAL (
-                   SELECT time, median, loss FROM measurements
-                   WHERE monitor_id = m.id ORDER BY time DESC LIMIT 1
-               ) l ON TRUE
-               ORDER BY m.name"""
-        ).fetchall()
+        return c.execute("SELECT * FROM monitors ORDER BY name").fetchall()
 
 
 PHASE_ORDER = {"alert": 0, "unknown": 1, "ok": 2, "pending": 3, "paused": 4, "finished": 5}
@@ -370,7 +363,10 @@ def monitor_toggle(request: Request, mid: int, user: dict = Depends(current_user
 @app.post("/monitors/{mid}/delete")
 def monitor_delete(request: Request, mid: int, user: dict = Depends(current_user)):
     with db.conn() as c:
-        row = c.execute("DELETE FROM monitors WHERE id = %s RETURNING name", (mid,)).fetchone()
+        with c.transaction():
+            row = c.execute("DELETE FROM monitors WHERE id = %s RETURNING name", (mid,)).fetchone()
+            # measurements has no foreign key (see migrations/0001_baseline.sql); rollups expire with retention.
+            c.execute("DELETE FROM measurements WHERE monitor_id = %s", (mid,))
     if row:
         flash(request, _("Deleted '{name}'.", name=row["name"]), "success")
     return RedirectResponse("/", status_code=303)
@@ -469,26 +465,26 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
 # --------------------------------------------------------------------------- #
 # Graph data
 # --------------------------------------------------------------------------- #
-RANGES = {
+RANGES = {  # range -> (span, bucket to group by; None = every round)
     "1h": (timedelta(hours=1), None),
     "3h": (timedelta(hours=3), None),
     "12h": (timedelta(hours=12), None),
-    "24h": (timedelta(hours=24), "2 minutes"),
-    "7d": (timedelta(days=7), "15 minutes"),
-    "30d": (timedelta(days=30), "1 hour"),
-    "1y": (timedelta(days=365), "1 day"),
+    "24h": (timedelta(hours=24), timedelta(minutes=2)),
+    "7d": (timedelta(days=7), timedelta(minutes=15)),
+    "30d": (timedelta(days=30), timedelta(hours=1)),
+    "1y": (timedelta(days=365), timedelta(days=1)),
 }
 
 
-def _bucket_for(span: timedelta) -> str | None:
+def _bucket_for(span: timedelta) -> timedelta | None:
     for delta, bucket in RANGES.values():
         if span <= delta:
             return bucket
-    return "1 day"
+    return timedelta(days=1)
 
 
 @app.get("/api/monitors/{mid}/series")
-def series(mid: int, range: str = "3h", user: dict = Depends(current_user)):  # noqa: A002
+def series(mid: int, range: str = "3h", probe: int = 1, user: dict = Depends(current_user)):  # noqa: A002
     m = _get_monitor(mid)
     now = datetime.now(UTC)
     if range == "window" and m["starts_at"]:
@@ -500,38 +496,14 @@ def series(mid: int, range: str = "3h", user: dict = Depends(current_user)):  # 
         start, end = now - delta, now
 
     with db.conn() as c:
-        if bucket:
-            rows = c.execute(
-                """SELECT extract(epoch FROM time_bucket(%s::interval, time))::float AS t,
-                          min(min) AS min, avg(p10) AS p10, avg(p25) AS p25, avg(median) AS median,
-                          avg(p75) AS p75, avg(p90) AS p90, max(max) AS max, avg(loss) AS loss
-                   FROM measurements
-                   WHERE monitor_id = %s AND time >= %s AND time <= %s
-                   GROUP BY 1 ORDER BY 1""",
-                (bucket, mid, start, end),
-            ).fetchall()
-        else:
-            rows = c.execute(
-                """SELECT extract(epoch FROM time)::float AS t, min, p10, p25, median, p75, p90, max, loss
-                   FROM measurements
-                   WHERE monitor_id = %s AND time >= %s AND time <= %s ORDER BY time""",
-                (mid, start, end),
-            ).fetchall()
-        stats = c.execute(
-            """SELECT count(*) AS rounds, avg(median) AS avg_median, min(min) AS best,
-                      max(max) AS worst, avg(loss) AS avg_loss,
-                      count(*) FILTER (WHERE loss > 0) AS rounds_with_loss
-               FROM measurements WHERE monitor_id = %s AND time >= %s AND time <= %s""",
-            (mid, start, end),
-        ).fetchone()
+        src, bucket, rows, stats = graph_data.query(c, mid, probe, start, end, now, bucket)
 
-    cols = ["t", "min", "p10", "p25", "median", "p75", "p90", "max", "loss"]
-    data = {k: [r[k] for r in rows] for k in cols}
     return {
         "start": start.timestamp(),
         "end": end.timestamp(),
-        "bucket": bucket,
-        "data": data,
+        "bucket": int(bucket.total_seconds()) if bucket else None,
+        "source": src.table,
+        "data": {k: [r[k] for r in rows] for k in graph_data.COLS},
         "stats": stats,
     }
 

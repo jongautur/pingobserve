@@ -54,7 +54,10 @@ docker compose up -d --build
 - **No restarts:** the worker re-reads monitors from the database every 2 seconds, so anything changed in the UI applies on the next round.
 - **Alerting:** a round counts as *bad* if there are no replies, loss ≥ the loss threshold, or median ≥ the latency threshold.
   After *N* bad rounds in a row the monitor goes to **alert** and an email is sent. The first good round sends a **recovery** email.
-- **Retention:** raw measurements are kept for `RETENTION_DAYS` (default 180). Longer graph ranges are averaged on the fly.
+- **Storage:** raw rounds are kept for `RAW_RETENTION_DAYS` (default 30) and serve the short graph ranges.
+  TimescaleDB rollups at 5 minutes, 1 hour and 1 day serve longer and older ranges and are kept for `ROLLUP_RETENTION_DAYS`
+  (default 730). Everything is compressed after `COMPRESS_AFTER_DAYS` (default 7), usually to a tenth of the size.
+- **Schema changes** are numbered SQL migrations in `app/migrations`, applied automatically at startup.
 
 ## Configuration
 
@@ -72,7 +75,9 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 | `OIDC_ALLOWED_GROUPS` | Comma-separated groups allowed to log in with SSO. **Recommended**: without it, anyone your identity provider lets through can log in (for Entra ID, that's the whole tenant). |
 | `OIDC_ADMIN_GROUP` | Members of this group (from the `groups` claim) become admins, and are always allowed to log in. |
 | `LOCAL_LOGIN_ENABLED` | Set to `false` once SSO works, to allow SSO logins only. |
-| `RETENTION_DAYS` | How long raw measurements are kept. |
+| `RAW_RETENTION_DAYS` | How long raw rounds are kept (default 30). `RETENTION_DAYS` still works as the old name. |
+| `ROLLUP_RETENTION_DAYS` | How long the hourly and daily rollups behind long graph ranges are kept (default 730). |
+| `COMPRESS_AFTER_DAYS` | Compress raw rounds older than this (default 7). |
 | `FPING_CHUNK`, `FPING_CONCURRENCY`, `PROBE_CONCURRENCY` | Tuning for very large installs: ping batch size, parallel fping processes, and parallel TCP/HTTP attempts. |
 | `SOURCE_URL` | Link to the source code in the footer. Point it at your fork if you run a modified version (see [License](#license)). |
 
