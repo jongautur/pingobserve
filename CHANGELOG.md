@@ -9,7 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **The `worker` service is replaced by `core` and `probe`** (`python -m app core` / `python -m app probe`).
   Both Compose files and `deploy/deploy.sh` are updated; a custom setup needs the same change.
 - **0.4 starts from an empty database.** A database created by 0.3 or earlier is refused at startup with a clear message;
-  there is no upgrade path. Monitors have to be added again.
+  there is no in-place upgrade. Monitors carry over with `scripts/export-0.3-monitors.sql` and Monitors → Import;
+  see [docs/upgrading.md](docs/upgrading.md) for the switch with `deploy/`.
 - Raw rounds are now kept for 30 days by default (`RAW_RETENTION_DAYS`, was `RETENTION_DAYS` = 180).
   Longer and older graph ranges come from rollups that are kept for 2 years. `RETENTION_DAYS` still works as the old name.
 

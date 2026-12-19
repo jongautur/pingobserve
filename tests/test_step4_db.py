@@ -2,12 +2,15 @@
 """Share links and status pages, against a real database."""
 
 import re
+import time
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from app import alerts, db, status
+from app.config import settings
 from app.main import app
 from app.security import hash_password
 
@@ -28,6 +31,20 @@ def add_monitor(**kw) -> int:
 def ingest(mid, t, ok):
     with db.conn() as c:
         alerts.ingest(c, 1, [{"monitor_id": mid, "time": t, "sent": 3, "rtts": [5.0] * 3 if ok else [None] * 3}])
+
+
+def refresh_rollups():
+    """TimescaleDB's own refresh job starts as soon as the database exists; if it ran while the rounds
+    above (dated 30 minutes back) were being added, the rollups show part of them until the next run.
+    Refresh now, as the job would a few minutes later."""
+    with psycopg.connect(settings.database_url, autocommit=True) as c:
+        for view in ("measurements_5m", "measurements_1h", "measurements_1d"):
+            for _ in range(100):
+                try:
+                    c.execute(f"CALL refresh_continuous_aggregate('{view}', NULL, NULL)")
+                    break
+                except psycopg.errors.LockNotAvailable:  # the job is refreshing right now: wait for it
+                    time.sleep(0.1)
 
 
 def q(sql, *args):
@@ -132,6 +149,7 @@ def test_status_page_shows_state_and_uptime_without_targets(ui, anon):
         ingest(core, t + timedelta(minutes=i), ok=i != 0)  # 3 of 4 good -> 75 %
         ingest(a, t + timedelta(minutes=i), ok=True)
         ingest(b, t + timedelta(minutes=i), ok=False)  # b is down -> "Websites" degraded
+    refresh_rollups()
     status._cache.clear()
 
     page = anon.get("/status/net")
