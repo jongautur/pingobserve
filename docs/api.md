@@ -37,7 +37,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
        "loss_threshold": 10, "consecutive": 3, "tags": ["core"], "notify_emails": "noc@example.com"}'
 ```
 
-Invalid input gets `422` with `{"detail": {"errors": [...]}}`.
+Refusals have the status that fits (`404` unknown, `422` invalid input) and the body `{"detail": "…", "errors": ["…", …]}`, one readable message per problem.
 
 ## Prometheus
 

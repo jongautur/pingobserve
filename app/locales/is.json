@@ -632,5 +632,8 @@
   "The browser's language": "Tungumál vafrans",
   "Theme": "Útlit",
   "Your email comes from single sign-on.": "Netfangið kemur frá einskráningu (SSO).",
-  "Your own settings. They are saved on your account and follow you to every browser.": "Þínar eigin stillingar. Þær vistast á aðganginum þínum og fylgja þér í alla vafra."
+  "Your own settings. They are saved on your account and follow you to every browser.": "Þínar eigin stillingar. Þær vistast á aðganginum þínum og fylgja þér í alla vafra.",
+  "No such monitor.": "Vöktunin er ekki til.",
+  "Only a monitor in alert can be acknowledged.": "Aðeins er hægt að staðfesta vöktun sem er í viðvörun.",
+  "Only push monitors have a push URL.": "Aðeins push-vaktanir hafa push-slóð."
 }

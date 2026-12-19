@@ -12,16 +12,17 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
-from starlette.datastructures import FormData
 
-from . import __version__, audit, db
+from . import __version__, audit, db, push
 from . import series as graph_data
 from .i18n import N_, _
-from .monitor_form import DEFAULTS, FIELDS, parse_monitor_form
+from .monitor_form import FIELDS
 from .probes import display_target
 from .security import hash_token
+from .services import ServiceError
+from .services import monitors as monitor_service
 from .web import admin_user, flash, render
 
 SCOPES = {"read": N_("Read only"), "write": N_("Read and write")}
@@ -35,6 +36,12 @@ api = FastAPI(
     redoc_url=None,
     openapi_url="/openapi.json",
 )
+
+
+@api.exception_handler(ServiceError)
+async def _service_error(request: Request, exc: ServiceError):
+    """Every refusal from the service layer, as ``{"detail": "...", "errors": [...]}``."""
+    return JSONResponse({"detail": exc.message or "; ".join(exc.errors), "errors": exc.errors}, status_code=exc.status)
 
 
 def new_token() -> str:
@@ -85,25 +92,6 @@ def out(m: dict) -> dict:
     return d
 
 
-def to_form(data: dict) -> FormData:
-    """A JSON body, shaped like the web form so it is validated by the same code."""
-    items = []
-    for k, v in data.items():
-        if v is None or v is False:
-            continue
-        if v is True:
-            items.append((k, "on"))
-        elif k == "tags" and isinstance(v, list):
-            items.append((k, ",".join(map(str, v))))
-        elif isinstance(v, list):
-            items += [(k, str(x)) for x in v]
-        elif isinstance(v, datetime):
-            items.append((k, v.isoformat()))
-        else:
-            items.append((k, str(v)))
-    return FormData(items)
-
-
 class MonitorIn(BaseModel):
     """Any monitor field (see GET /monitors for the names). Omitted fields keep their default, or on
     PATCH their current value."""
@@ -113,18 +101,8 @@ class MonitorIn(BaseModel):
         "loss_threshold": 10, "tags": ["core"], "notify_emails": "noc@example.com"}}}  # fmt: skip
 
 
-def _validate(body: dict) -> dict:
-    d, errors = parse_monitor_form(to_form(body))
-    if errors:
-        raise HTTPException(422, {"errors": errors})
-    return d
-
-
 def _get(c, mid: int) -> dict:
-    m = c.execute("SELECT * FROM monitors WHERE id = %s", (mid,)).fetchone()
-    if m is None:
-        raise HTTPException(404, "no such monitor")
-    return m
+    return monitor_service.get(c, mid)
 
 
 router = APIRouter()
@@ -142,51 +120,33 @@ def list_monitors(tag: str = "", state: str = "", tok: dict = Depends(token_auth
 
 @router.post("/monitors", status_code=201, summary="Create a monitor")
 def create_monitor(body: MonitorIn, tok: dict = Depends(writer)) -> dict[str, Any]:
-    data = body.model_dump()
-    if "enabled" not in data:
-        data["enabled"] = True
-    if "alerts_enabled" not in data:
-        data["alerts_enabled"] = True
-    d = _validate(dict(DEFAULTS) | data)
+    """For a push monitor the response includes ``push_url``, shown this once."""
+    data = {"enabled": True, "alerts_enabled": True} | body.model_dump()
     with db.conn() as c:
-        with c.transaction():
-            mid = c.execute(
-                f"INSERT INTO monitors ({', '.join(FIELDS)}, created_by) VALUES ({', '.join(['%s'] * len(FIELDS))}, %s)"
-                " RETURNING id",
-                [d[f] for f in FIELDS] + [tok["id"]],
-            ).fetchone()["id"]
-            audit.record(c, tok, "create", "monitor", mid, d["name"])
-            return out(_get(c, mid))
+        m, token = monitor_service.create(c, tok, monitor_service.defaults() | data, data.get("channel_ids") or [])
+        return out(m) | ({"push_url": push.push_url(token)} if token else {})
 
 
 @router.get("/monitors/{mid}", summary="Get a monitor")
 def get_monitor(mid: int, tok: dict = Depends(token_auth)) -> dict[str, Any]:
     with db.conn() as c:
-        return out(_get(c, mid))
+        return out(_get(c, mid)) | {"channel_ids": monitor_service.channel_ids(c, mid)}
 
 
 @router.patch("/monitors/{mid}", summary="Change a monitor")
 def update_monitor(mid: int, body: MonitorIn, tok: dict = Depends(writer)) -> dict[str, Any]:
+    """Only the fields given change. ``channel_ids`` replaces the monitor's own channels when given."""
     with db.conn() as c:
-        with c.transaction():
-            old = _get(c, mid)
-            d = _validate({f: old[f] for f in FIELDS} | body.model_dump())
-            c.execute(
-                f"UPDATE monitors SET {', '.join(f'{f} = %s' for f in FIELDS)}, updated_at = now() WHERE id = %s",
-                [d[f] for f in FIELDS] + [mid],
-            )
-            audit.record(c, tok, "update", "monitor", mid, d["name"], audit.diff(old, d, FIELDS))
-            return out(_get(c, mid))
+        changes = body.model_dump()
+        form = monitor_service.merged_form(c, mid, changes)
+        m, token = monitor_service.update(c, tok, mid, form, changes.get("channel_ids"))
+        return out(m) | ({"push_url": push.push_url(token)} if token else {})
 
 
 @router.delete("/monitors/{mid}", status_code=204, summary="Delete a monitor and its data")
 def delete_monitor(mid: int, tok: dict = Depends(writer)) -> None:
     with db.conn() as c:
-        with c.transaction():
-            m = _get(c, mid)
-            c.execute("DELETE FROM monitors WHERE id = %s", (mid,))
-            c.execute("DELETE FROM measurements WHERE monitor_id = %s", (mid,))
-            audit.record(c, tok, "delete", "monitor", mid, m["name"])
+        monitor_service.delete(c, tok, mid)
 
 
 class MuteIn(BaseModel):
@@ -197,11 +157,7 @@ class MuteIn(BaseModel):
 def mute_monitor(mid: int, body: MuteIn, tok: dict = Depends(writer)) -> dict[str, Any]:
     until = datetime.now(UTC) + timedelta(minutes=body.minutes) if body.minutes > 0 else None
     with db.conn() as c:
-        with c.transaction():
-            _get(c, mid)
-            c.execute("UPDATE monitors SET muted_until = %s WHERE id = %s", (until, mid))
-            audit.record(c, tok, "mute" if until else "unmute", "monitor", mid)
-            return out(_get(c, mid))
+        return out(monitor_service.mute(c, tok, mid, until))
 
 
 @router.get("/monitors/{mid}/series", summary="Measurements for a graph")

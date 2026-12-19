@@ -4,7 +4,7 @@
 import logging
 import secrets
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -34,11 +34,13 @@ from .csrf import CrossSiteProtection
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
 from .importer import router as import_router
 from .mailer import parse_recipients, send_mail
-from .monitor_form import DEFAULTS, FIELDS, parse_local_dt, parse_monitor_form, parse_tags
+from .monitor_form import DEFAULTS, parse_local_dt, parse_monitor_form
 from .monitor_types import DEFAULT_ATTEMPTS, TYPES
 from .probe_api import router as probe_router
-from .probes import DNS_TYPES, display_target, parse_target
-from .security import hash_password, hash_token
+from .probes import DNS_TYPES, display_target
+from .security import hash_password
+from .services import Invalid, NotFound, ServiceError
+from .services import monitors as monitor_service
 from .web import (
     THEMES,
     LoginRequired,
@@ -213,19 +215,12 @@ def _channel_choices() -> list[dict]:
 
 def _picked_channels(mid: int) -> list[int]:
     with db.conn() as c:
-        return [
-            r["channel_id"] for r in c.execute("SELECT channel_id FROM monitor_channels WHERE monitor_id = %s", (mid,))
-        ]
+        return monitor_service.channel_ids(c, mid)
 
 
-def _save_channels(c, mid: int, form) -> None:
-    ids = {int(v) for v in form.getlist("channel_ids") if v.isdigit()}
-    c.execute("DELETE FROM monitor_channels WHERE monitor_id = %s", (mid,))
-    for cid in sorted(ids):
-        c.execute(
-            "INSERT INTO monitor_channels (monitor_id, channel_id) SELECT %s, id FROM channels WHERE id = %s",
-            (mid, cid),
-        )
+def _flash_errors(request: Request, exc: ServiceError) -> None:
+    for e in exc.errors:
+        flash(request, e, "error")
 
 
 def _form_page(request, user, m, is_new, picked, status_code=200):
@@ -257,42 +252,26 @@ def monitor_new(request: Request, user: dict = Depends(current_user)):
 @app.post("/monitors/new")
 async def monitor_create(request: Request, user: dict = Depends(current_user)):
     form = await request.form()
-    d, errors = parse_monitor_form(form)
-    if errors:
-        for e in errors:
-            flash(request, e, "error")
+    try:
+        with db.conn() as c:
+            m, token = monitor_service.create(c, user, form, monitor_service.picked_channels(form))
+    except Invalid as exc:
+        _flash_errors(request, exc)
+        d, _errors = parse_monitor_form(form)
         picked = [int(v) for v in form.getlist("channel_ids") if v.isdigit()]
         return _form_page(request, user, d, True, picked, status_code=400)
-    cols = ", ".join(FIELDS)
-    ph = ", ".join(["%s"] * len(FIELDS))
-    with db.conn() as c:
-        with c.transaction():
-            mid = c.execute(
-                f"INSERT INTO monitors ({cols}, created_by) VALUES ({ph}, %s) RETURNING id",
-                [d[f] for f in FIELDS] + [user["id"]],
-            ).fetchone()["id"]
-            _save_channels(c, mid, form)
-            _ensure_push_token(request, c, mid, d)
-            audit.record(c, user, "create", "monitor", mid, d["name"])
-    flash(request, _("Monitor '{name}' created – first results within a minute.", name=d["name"]), "success")
-    return RedirectResponse(f"/monitors/{mid}", status_code=303)
-
-
-def _ensure_push_token(request: Request, c, mid: int, d: dict) -> None:
-    """A push monitor gets its URL when it is saved; it is shown once."""
-    if d["probe"] != "push":
-        return
-    token = push.new_token()
-    c.execute("UPDATE monitors SET push_token_hash = %s WHERE id = %s", (hash_token(token), mid))
-    request.session["new_push_url"] = push.push_url(token)
+    if token:
+        request.session["new_push_url"] = push.push_url(token)
+    flash(request, _("Monitor '{name}' created – first results within a minute.", name=m["name"]), "success")
+    return RedirectResponse(f"/monitors/{m['id']}", status_code=303)
 
 
 def _get_monitor(mid: int) -> dict:
-    with db.conn() as c:
-        m = c.execute("SELECT * FROM monitors WHERE id = %s", (mid,)).fetchone()
-    if not m:
-        raise HTTPException(404, "Monitor not found")
-    return m
+    try:
+        with db.conn() as c:
+            return monitor_service.get(c, mid)
+    except NotFound:
+        raise HTTPException(404, "Monitor not found") from None
 
 
 MONITOR_TABS = {
@@ -386,62 +365,45 @@ def monitor_edit(request: Request, mid: int, user: dict = Depends(current_user))
 
 @app.post("/monitors/{mid}/edit")
 async def monitor_update(request: Request, mid: int, user: dict = Depends(current_user)):
-    old = _get_monitor(mid)
+    _get_monitor(mid)
     form = await request.form()
-    d, errors = parse_monitor_form(form)
-    if errors:
-        for e in errors:
-            flash(request, e, "error")
+    try:
+        with db.conn() as c:
+            _m, token = monitor_service.update(c, user, mid, form, monitor_service.picked_channels(form))
+    except Invalid as exc:
+        _flash_errors(request, exc)
+        d, _errors = parse_monitor_form(form)
         d["id"] = mid
         picked = [int(v) for v in form.getlist("channel_ids") if v.isdigit()]
         return _form_page(request, user, d, False, picked, status_code=400)
-    sets = ", ".join(f"{f} = %s" for f in FIELDS)
-    params = [d[f] for f in FIELDS]
-    extra = ""
-    # Window moved into the future again -> a new summary should be sent.
-    if d["mode"] == "scheduled" and d["ends_at"] and d["ends_at"] > datetime.now(UTC):
-        extra += ", summary_sent = FALSE"
-    if any(d[k] != old[k] for k in ("probe", "host", "port", "url")):
-        extra += ", state = 'unknown', fail_count = 0, state_since = NULL"
-    with db.conn() as c:
-        with c.transaction():
-            c.execute(f"UPDATE monitors SET {sets}, updated_at = now(){extra} WHERE id = %s", params + [mid])
-            _save_channels(c, mid, form)
-            if old["push_token_hash"] is None:
-                _ensure_push_token(request, c, mid, d)
-            audit.record(c, user, "update", "monitor", mid, d["name"], audit.diff(old, d, FIELDS))
+    if token:
+        request.session["new_push_url"] = push.push_url(token)
     flash(request, _("Saved. Changes apply on the next round."), "success")
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
 
 
 @app.post("/monitors/{mid}/toggle")
 def monitor_toggle(request: Request, mid: int, user: dict = Depends(current_user)):
-    with db.conn() as c:
-        row = c.execute(
-            "UPDATE monitors SET enabled = NOT enabled, updated_at = now() WHERE id = %s RETURNING enabled, name",
-            (mid,),
-        ).fetchone()
-    if row:
-        audit.log(user, "resume" if row["enabled"] else "pause", "monitor", mid, row["name"])
-        if row["enabled"]:
-            flash(request, _("'{name}' resumed.", name=row["name"]), "success")
-        else:
-            flash(request, _("'{name}' paused.", name=row["name"]), "success")
+    try:
+        with db.conn() as c:
+            m = monitor_service.set_enabled(c, user, mid)
+    except NotFound:
+        return _back(request)
+    if m["enabled"]:
+        flash(request, _("'{name}' resumed.", name=m["name"]), "success")
+    else:
+        flash(request, _("'{name}' paused.", name=m["name"]), "success")
     return _back(request)
 
 
 @app.post("/monitors/{mid}/delete")
 def monitor_delete(request: Request, mid: int, user: dict = Depends(current_user)):
-    with db.conn() as c:
-        with c.transaction():
-            row = c.execute("DELETE FROM monitors WHERE id = %s RETURNING name", (mid,)).fetchone()
-            # measurements has no foreign key (see migrations/0001_baseline.sql); rollups expire with retention.
-            c.execute("DELETE FROM measurements WHERE monitor_id = %s", (mid,))
-            c.execute("DELETE FROM hops WHERE monitor_id = %s", (mid,))
-            if row:
-                audit.record(c, user, "delete", "monitor", mid, row["name"])
-    if row:
-        flash(request, _("Deleted '{name}'.", name=row["name"]), "success")
+    try:
+        with db.conn() as c:
+            m = monitor_service.delete(c, user, mid)
+        flash(request, _("Deleted '{name}'.", name=m["name"]), "success")
+    except NotFound:
+        pass
     return RedirectResponse("/", status_code=303)
 
 
@@ -452,96 +414,47 @@ def _back(request: Request, default: str = "/") -> RedirectResponse:
     return RedirectResponse(target + (f"?{ref.query}" if ref.query and ref.path else ""), status_code=303)
 
 
-def mute_until(choice: str, now: datetime) -> datetime | None:
-    """'60' / '240' minutes, 'morning' (next 08:00 local time), anything else = unmute."""
-    if choice.isdigit() and 0 < int(choice) <= 60 * 24 * 30:
-        return now + timedelta(minutes=int(choice))
-    if choice == "morning":
-        local_now = now.astimezone(settings.timezone)
-        morning = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
-        if morning <= local_now:
-            morning += timedelta(days=1)
-        return morning
-    return None
+mute_until = monitor_service.mute_until
 
 
 @app.post("/monitors/{mid}/mute")
 async def monitor_mute(request: Request, mid: int, user: dict = Depends(current_user)):
     until = mute_until((await request.form()).get("for") or "", datetime.now(UTC))
-    with db.conn() as c:
-        row = c.execute("UPDATE monitors SET muted_until = %s WHERE id = %s RETURNING name", (until, mid)).fetchone()
-        if row:
-            audit.record(c, user, "mute" if until else "unmute", "monitor", mid, row["name"],
-                         {"until": until.isoformat() if until else None})  # fmt: skip
-    if row and until:
-        flash(request, _("'{name}' is muted until {time}.", name=row["name"], time=local_time(until)), "success")
-    elif row:
-        flash(request, _("'{name}' is no longer muted.", name=row["name"]), "success")
+    try:
+        with db.conn() as c:
+            m = monitor_service.mute(c, user, mid, until)
+    except NotFound:
+        return _back(request, "/")
+    if until:
+        flash(request, _("'{name}' is muted until {time}.", name=m["name"], time=local_time(until)), "success")
+    else:
+        flash(request, _("'{name}' is no longer muted.", name=m["name"]), "success")
     return _back(request, f"/monitors/{mid}")
 
 
 @app.post("/monitors/{mid}/ack")
 def monitor_ack(request: Request, mid: int, user: dict = Depends(current_user)):
-    with db.conn() as c:
-        row = c.execute(
-            """UPDATE monitors SET acked_at = now(), acked_by = %s
-               WHERE id = %s AND state = 'alert' RETURNING name""",
-            (user["id"], mid),
-        ).fetchone()
-    if row:
-        audit.log(user, "acknowledge", "monitor", mid, row["name"])
-        flash(request, _("Alert on '{name}' acknowledged.", name=row["name"]), "success")
+    try:
+        with db.conn() as c:
+            m = monitor_service.acknowledge(c, user, mid)
+        flash(request, _("Alert on '{name}' acknowledged.", name=m["name"]), "success")
+    except ServiceError as exc:
+        _flash_errors(request, exc)
     return _back(request, f"/monitors/{mid}")
-
-
-BULK_ACTIONS = {"pause", "resume", "delete", "add_tag", "remove_tag", "mute", "unmute"}
 
 
 @app.post("/monitors/bulk")
 async def monitor_bulk(request: Request, user: dict = Depends(current_user)):
     form = await request.form()
-    ids = sorted({int(v) for v in form.getlist("ids") if v.isdigit()})
-    action = form.get("action") or ""
-    tags = parse_tags(form.get("tag") or "")
-    if not ids or action not in BULK_ACTIONS:
-        flash(request, _("Pick one or more monitors and an action."), "error")
+    ids = [int(v) for v in form.getlist("ids") if v.isdigit()]
+    until = mute_until(form.get("for") or "60", datetime.now(UTC))
+    try:
+        with db.conn() as c:
+            n = monitor_service.bulk(c, user, ids, form.get("action") or "", form.get("tag") or "", until)
+    except Invalid as exc:
+        _flash_errors(request, exc)
         return _back(request)
-    if action in ("add_tag", "remove_tag") and not tags:
-        flash(request, _("Type the tag to add or remove."), "error")
-        return _back(request)
-    now = datetime.now(UTC)
-    with db.conn() as c:
-        with c.transaction():
-            if action == "pause":
-                n = c.execute("UPDATE monitors SET enabled = FALSE, updated_at = now() WHERE id = ANY(%s)", (ids,))
-            elif action == "resume":
-                n = c.execute("UPDATE monitors SET enabled = TRUE, updated_at = now() WHERE id = ANY(%s)", (ids,))
-            elif action == "delete":
-                n = c.execute("DELETE FROM monitors WHERE id = ANY(%s)", (ids,))
-                c.execute("DELETE FROM measurements WHERE monitor_id = ANY(%s)", (ids,))
-                c.execute("DELETE FROM hops WHERE monitor_id = ANY(%s)", (ids,))
-            elif action == "add_tag":
-                n = c.execute(
-                    """UPDATE monitors
-                       SET tags = (SELECT array_agg(DISTINCT t ORDER BY t) FROM unnest(tags || %s::text[]) t)
-                       WHERE id = ANY(%s)""",
-                    (tags, ids),
-                )
-            elif action == "remove_tag":
-                n = c.execute(
-                    """UPDATE monitors SET tags = coalesce((SELECT array_agg(t ORDER BY t) FROM unnest(tags) t
-                                                             WHERE NOT t = ANY(%s::text[])), '{}')
-                       WHERE id = ANY(%s)""",
-                    (tags, ids),
-                )
-            elif action == "mute":
-                until = mute_until(form.get("for") or "60", now)
-                n = c.execute("UPDATE monitors SET muted_until = %s WHERE id = ANY(%s)", (until, ids))
-            else:
-                n = c.execute("UPDATE monitors SET muted_until = NULL WHERE id = ANY(%s)", (ids,))
-            audit.record(c, user, action, "monitor", ",".join(map(str, ids)), _("{n} monitor(s)", n=n.rowcount),
-                         {"ids": ids, "tags": tags} if tags else {"ids": ids})  # fmt: skip
-    flash(request, _("Done: {n} monitor(s) changed.", n=n.rowcount), "success")
+    flash(request, _("Done: {n} monitor(s) changed.", n=n), "success")
     return _back(request)
 
 
@@ -576,65 +489,35 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
     form = await request.form()
     errors = []
     try:
-        target = parse_target(form.get("host") or "")
-    except ValueError:
-        target = None
-        errors.append(_("Enter a host or IP (ping), host:port (TCP) or an http(s):// URL."))
-    try:
-        hours = float(form.get("hours") or 8)
-        if not 0 < hours <= 24 * 31:
-            raise ValueError
-    except ValueError:
-        errors.append(_("Pick a valid duration."))
-        hours = 8
-    try:
         start = parse_local_dt(form.get("starts_at")) if form.get("start_mode") == "later" else None
+        if form.get("start_mode") == "later" and not start:
+            errors.append(_("Choose a start time."))
     except ValueError:
         start = None
         errors.append(_("Invalid start time."))
-    if form.get("start_mode") == "later" and not start and not errors:
-        errors.append(_("Choose a start time."))
-    emails = parse_recipients(form.get("notify_emails") or "")
-    if not emails:
-        errors.append(_("Add at least one email address for the report."))
-    if errors:
-        for e in errors:
-            flash(request, e, "error")
-        return render(request, "watch.html", user, durations=DURATIONS, form=dict(form), status_code=400)
-
-    start = start or datetime.now(UTC)
-    end = start + timedelta(hours=hours)
-    shown = display_target(target)
-    name = (form.get("name") or "").strip() or shown
-    with db.conn() as c:
-        mid = c.execute(
-            """INSERT INTO monitors (name, host, probe, port, url, pings, mode, starts_at, ends_at,
-                                     notify_emails, alerts_enabled, loss_threshold, consecutive, notes, created_by,
-                                     share_in_summary)
-               VALUES (%s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s, %s) RETURNING id""",
-            (
-                name,
-                target["host"],
-                target["probe"],
-                target["port"],
-                target["url"],
-                DEFAULT_ATTEMPTS[target["probe"]],
-                start,
-                end,
-                ", ".join(emails),
-                form.get("alerts_enabled") == "on",
-                (form.get("notes") or "").strip(),
-                user["id"],
+    try:
+        if errors:
+            raise Invalid(errors=errors)
+        with db.conn() as c:
+            m = monitor_service.quick_watch(
+                c, user, form.get("host") or "", form.get("hours") or 8, start, form.get("notify_emails") or "",
+                form.get("name") or "", form.get("notes") or "", form.get("alerts_enabled") == "on",
                 form.get("share_in_summary") == "on",
-            ),
-        ).fetchone()["id"]
-    until = end.astimezone(settings.timezone).strftime("%Y-%m-%d %H:%M")
+            )  # fmt: skip
+    except Invalid as exc:
+        _flash_errors(request, exc)
+        return render(request, "watch.html", user, durations=DURATIONS, form=dict(form), status_code=400)
+    until = m["ends_at"].astimezone(settings.timezone).strftime("%Y-%m-%d %H:%M")
     flash(
         request,
-        _("Watching {host} until {until}. A summary will be emailed when it ends.", host=shown, until=until),
+        _(
+            "Watching {host} until {until}. A summary will be emailed when it ends.",
+            host=display_target(m),
+            until=until,
+        ),  # fmt: skip
         "success",
     )
-    return RedirectResponse(f"/monitors/{mid}", status_code=303)
+    return RedirectResponse(f"/monitors/{m['id']}", status_code=303)
 
 
 # --------------------------------------------------------------------------- #
