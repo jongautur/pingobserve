@@ -1,16 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Notification channels") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{{ _("Notification channels") }}</h1>
-    <p class="muted">{{ _("Where alerts, recoveries and quick-watch summaries go, besides each monitor's own email list.") }}</p>
-  </div>
-  <div class="actions">
-    <a class="btn" href="/settings">{{ _("Settings") }}</a>
-    <a class="btn primary" href="/settings/channels/new">+ {{ _("New channel") }}</a>
-  </div>
-</div>
+{% call ui.page_header(_("Notification channels"), _("Where alerts, recoveries and quick-watch summaries go, besides each monitor's own email list.")) %}
+  <a class="btn primary" href="/settings/channels/new">+ {{ _("New channel") }}</a>
+{% endcall %}
 
 {% if channels %}
 <table class="table">
@@ -28,14 +22,14 @@
         {% endif %}
       </td>
       <td class="right nowrap">
-        <form method="post" action="/settings/channels/{{ ch.id }}/test"><button class="btn small">{{ _("Send test") }}</button></form>
-        <form method="post" action="/settings/channels/{{ ch.id }}/delete" data-confirm="{{ _('Delete this channel?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+        {{ ui.post_button('/settings/channels/' ~ (ch.id) ~ '/test', (_("Send test"))) }}
+        {{ ui.post_button('/settings/channels/' ~ (ch.id) ~ '/delete', (_("Delete")), confirm=(_('Delete this channel?')), class='small danger') }}
       </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ _("No channels yet. Add a Slack or Teams channel, a webhook, or a shared email list such as the NOC's.") }}</p></div>
+{{ ui.empty(_("No channels yet. Add a Slack or Teams channel, a webhook, or a shared email list such as the NOC's."), "/settings/channels/new", "+ " ~ _("New channel")) }}
 {% endif %}
 {% endblock %}

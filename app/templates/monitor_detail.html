@@ -19,7 +19,7 @@
         {% if m.acked_at %}
           <span class="pill">✓ {{ _("Acknowledged by {user} {ago}", user=acked_by or '?', ago=m.acked_at|ago) }}</span>
         {% else %}
-          <form method="post" action="/monitors/{{ m.id }}/ack"><button class="btn small">✓ {{ _("Acknowledge") }}</button></form>
+          {{ ui.post_button('/monitors/' ~ (m.id) ~ '/ack', '✓ ' ~ (_("Acknowledge"))) }}
         {% endif %}
       {% endif %}
       {% if muted %}
@@ -40,7 +40,7 @@
   </div>
   <div class="actions">
     <a class="btn" href="/monitors/{{ m.id }}/edit">{{ _("Edit") }}</a>
-    <form method="post" action="/monitors/{{ m.id }}/toggle"><button class="btn">{{ _("Pause") if m.enabled else _("Resume") }}</button></form>
+    {{ ui.post_button('/monitors/' ~ (m.id) ~ '/toggle', (_("Pause") if m.enabled else _("Resume")), class='') }}
   </div>
 </div>
 

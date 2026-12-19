@@ -1,14 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Monitors") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ _("Monitors") }}</h1>
-  <div class="actions">
-    <a class="btn" href="/monitors/import">{{ _("Import") }}</a>
-    <a class="btn" href="/watch">{{ _("Quick watch") }}</a>
-    <a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a>
-  </div>
-</div>
+{% call ui.page_header(_("Monitors")) %}
+  <a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a>
+{% endcall %}
 
 <form method="get" action="/" class="filters" id="filters">
   <input type="search" name="q" id="filter" data-filter="#monitors tbody tr[data-search]" value="{{ filters.q }}" placeholder="{{ _('Filter by name, target, notes or tag…') }}" autocomplete="off">

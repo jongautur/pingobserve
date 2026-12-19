@@ -1,16 +1,8 @@
 {% extends "base.html" %}
-{% block title %}{{ _("Settings") }} · Ping Observe{% endblock %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ _("System") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ _("Settings") }}</h1>
-  <div class="actions">
-    <a class="btn" href="/settings/channels">{{ _("Notification channels") }}</a>
-    <a class="btn" href="/settings/probes">{{ _("Probes") }}</a>
-    <a class="btn" href="/settings/tokens">{{ _("API tokens") }}</a>
-    <a class="btn" href="/settings/audit">{{ _("Audit log") }}</a>
-  </div>
-</div>
-<p class="muted">{{ _("System settings are read from environment variables (.env). Restart the containers after changing them.") }}</p>
+{{ ui.page_header(_("System"), _("System settings are read from environment variables (.env). Restart the containers after changing them.")) }}
 
 <div class="grid2">
   <div class="card">

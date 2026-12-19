@@ -2,14 +2,9 @@
 {% import "_ui.html" as ui with context %}
 {% block title %}{{ _("API tokens") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{{ _("API tokens") }}</h1>
-    <p class="muted">{{ _("For scripts and other systems: the JSON API at /api/v1 and Prometheus metrics at /metrics.") }}
-      <a href="/api/v1/docs">{{ _("API documentation") }}</a></p>
-  </div>
-  <a class="btn" href="/settings">{{ _("Back") }}</a>
-</div>
+{% call ui.page_header(_("API tokens"), _("For scripts and other systems: the JSON API at /api/v1 and Prometheus metrics at /metrics.")) %}
+  <a class="btn" href="/api/v1/docs">{{ _("API documentation") }}</a>
+{% endcall %}
 {% if new_token %}
 {% call ui.secret(_("New token – copy it now, it can't be shown again:"), new_token, id="api-token") %}
   <pre class="mono small">curl -H "Authorization: Bearer {{ new_token }}" {{ settings.base_url }}/api/v1/monitors</pre>
@@ -24,7 +19,7 @@
       <td>{{ _(scopes[t.scope]) }}</td>
       <td>{{ t.created_at|dt }}{% if t.username %} · {{ t.username }}{% endif %}</td>
       <td>{{ t.last_used|ago if t.last_used else _("never") }}</td>
-      <td class="right"><form method="post" action="/settings/tokens/{{ t.id }}/revoke" data-confirm="{{ _('Revoke this token? Whatever uses it stops working.') }}"><button class="btn small danger">{{ _("Revoke") }}</button></form></td>
+      <td class="right">{{ ui.post_button('/settings/tokens/' ~ (t.id) ~ '/revoke', (_("Revoke")), confirm=(_('Revoke this token? Whatever uses it stops working.')), class='small danger') }}</td>
     </tr>
   {% else %}
     <tr><td colspan="5" class="muted">{{ _("No tokens yet.") }}</td></tr>

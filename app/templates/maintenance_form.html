@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Plan maintenance") if is_new else w.reason }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ _("Plan maintenance") if is_new else _("Edit maintenance") }}</h1>
+{% call ui.page_header(_("Plan maintenance") if is_new else _("Edit maintenance")) %}
   <a class="btn" href="/maintenance">{{ _("Cancel") }}</a>
-</div>
+{% endcall %}
 <form method="post" class="card form-grid">
   <fieldset>
     <legend>{{ _("What and when") }}</legend>

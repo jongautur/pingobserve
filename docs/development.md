@@ -35,7 +35,6 @@ browser by uPlot from the JSON API.
   | `ui.secret(message, value)` | a token or link shown once, with a Copy button |
   | `ui.post_button(action, label, confirm)` | a single POST button, optionally asking first |
   | `ui.tabs(items, active, target)` | a tab bar; with `target`, tabs load through htmx |
-  | `ui.field(name, label, value, type, hint)` | a labelled input, select or textarea |
 
   Import them with `{% import "_ui.html" as ui with context %}`.
 - Partials that htmx loads on their own start with `_` (`_monitor_table.html`, `monitor/_tabs.html`).

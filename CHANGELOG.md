@@ -7,7 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - **New layout:** a sidebar with the pages grouped into Monitoring, Operations and Administration, which folds
-  into a menu on narrow screens. Admin pages no longer hide behind Settings.
+  into a menu on narrow screens. Admin pages no longer hide behind Settings, which is now called System.
+  Every page uses the same header, empty states point to the next step, and buttons the sidebar makes
+  redundant are gone.
 - **Light theme**, and a "System" choice that follows the device; pick it at the bottom of the sidebar.
   Public status pages follow the visitor's device.
 - **The monitor page has tabs:** Overview (graph, last round, recent events), Events, Path & locations

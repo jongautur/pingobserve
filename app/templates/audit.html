@@ -1,13 +1,8 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Audit log") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{{ _("Audit log") }}</h1>
-    <p class="muted">{{ _("Who changed what, through the web or the API. Kept for {n} days.", n=settings.audit_retention_days) }}</p>
-  </div>
-  <a class="btn" href="/settings">{{ _("Back") }}</a>
-</div>
+{{ ui.page_header(_("Audit log"), _("Who changed what, through the web or the API. Kept for {n} days.", n=settings.audit_retention_days)) }}
 <form method="get" class="inline-form wrap filters">
   <select name="type"><option value="">{{ _("Everything") }}</option>{% for t in types %}<option {{ 'selected' if t == type }}>{{ t }}</option>{% endfor %}</select>
   <input name="user_q" value="{{ user_q }}" placeholder="{{ _('User') }}">

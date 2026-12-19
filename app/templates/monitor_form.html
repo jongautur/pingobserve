@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("New monitor") if is_new else _("Edit monitor") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ _("New monitor") if is_new else _("Edit monitor") }}</h1>
+{% call ui.page_header(_("New monitor") if is_new else _("Edit monitor")) %}
   {% if not is_new %}<a class="btn" href="/monitors/{{ m.id }}">{{ _("Cancel") }}</a>{% endif %}
-</div>
+{% endcall %}
 
 <form method="post" class="card form-grid">
   <fieldset>

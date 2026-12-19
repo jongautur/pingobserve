@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Users") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head"><h1>{{ _("Users") }}</h1></div>
+{{ ui.page_header(_("Users")) }}
 
 <div class="card">
   <table class="table">
@@ -16,12 +17,12 @@
         <td class="muted">{{ u.last_login|ago }}</td>
         <td class="right nowrap">
           {% if u.id != user.id %}
-            <form method="post" action="/users/{{ u.id }}/disable"><button class="btn small">{{ _("Enable") if u.disabled else _("Disable") }}</button></form>
-            <form method="post" action="/users/{{ u.id }}/admin"><button class="btn small">{{ _("Remove admin") if u.is_admin else _("Make admin") }}</button></form>
+            {{ ui.post_button('/users/' ~ (u.id) ~ '/disable', (_("Enable") if u.disabled else _("Disable"))) }}
+            {{ ui.post_button('/users/' ~ (u.id) ~ '/admin', (_("Remove admin") if u.is_admin else _("Make admin"))) }}
             {% if u.auth_source == 'local' %}
-              <form method="post" action="/users/{{ u.id }}/reset"><button class="btn small">{{ _("Reset password") }}</button></form>
+              {{ ui.post_button('/users/' ~ (u.id) ~ '/reset', (_("Reset password"))) }}
             {% endif %}
-            <form method="post" action="/users/{{ u.id }}/delete" data-confirm="{{ _('Delete this SSO user? They will be created again the next time they log in – use Disable to block them.') if u.auth_source == 'oidc' else _('Delete this user?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+            {{ ui.post_button('/users/' ~ (u.id) ~ '/delete', (_("Delete")), confirm=(_('Delete this SSO user? They will be created again the next time they log in – use Disable to block them.') if u.auth_source == 'oidc' else _('Delete this user?')), class='small danger') }}
           {% endif %}
         </td>
       </tr>

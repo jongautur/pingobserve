@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ page.title }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ page.title }}</h1>
+{% call ui.page_header(page.title) %}
   <a class="btn" href="/status/{{ page.slug }}" target="_blank" rel="noopener">{{ _("Open the page") }}</a>
-</div>
+{% endcall %}
 {% include "_incidents_admin.html" %}
 {% endblock %}

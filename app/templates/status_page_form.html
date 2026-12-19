@@ -1,13 +1,11 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("New status page") if is_new else page.title }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ _("New status page") if is_new else page.title }}</h1>
-  <div class="actions">
-    {% if not is_new %}<a class="btn" href="/status/{{ page.slug }}" target="_blank" rel="noopener">{{ _("Open the page") }}</a>{% endif %}
-    <a class="btn" href="/status-pages">{{ _("Back") }}</a>
-  </div>
-</div>
+{% call ui.page_header(_("New status page") if is_new else page.title) %}
+  {% if not is_new %}<a class="btn" href="/status/{{ page.slug }}" target="_blank" rel="noopener">{{ _("Open the page") }}</a>{% endif %}
+  <a class="btn" href="/status-pages">{{ _("Back") }}</a>
+{% endcall %}
 
 <form method="post" class="card form-grid wide" id="page-form">
   <fieldset>
