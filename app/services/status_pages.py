@@ -36,15 +36,18 @@ def clean_page(data: dict) -> dict:
 
 
 def clean_entries(rows) -> list[dict]:
-    """Rows with a monitor_id or a tag; anything else is dropped."""
+    """Rows with a monitor_id, a tag or a host_id; anything else is dropped."""
     out = []
     for r in rows or ():
-        group, name = str(r.get("group_name") or "").strip(), str(r.get("public_name") or "").strip()
+        e = {"group_name": str(r.get("group_name") or "").strip(),
+             "public_name": str(r.get("public_name") or "").strip(),
+             "monitor_id": None, "tag": None, "host_id": None}  # fmt: skip
         if str(r.get("monitor_id") or "").isdigit():
-            out.append({"group_name": group, "monitor_id": int(r["monitor_id"]), "tag": None, "public_name": name})
+            out.append(e | {"monitor_id": int(r["monitor_id"])})
+        elif str(r.get("host_id") or "").isdigit():
+            out.append(e | {"host_id": int(r["host_id"])})
         elif str(r.get("tag") or "").strip():
-            out.append({"group_name": group, "monitor_id": None, "tag": str(r["tag"]).strip().lower(),
-                        "public_name": name})  # fmt: skip
+            out.append(e | {"tag": str(r["tag"]).strip().lower()})
     return out
 
 
@@ -65,13 +68,14 @@ def parse_page_form(form) -> tuple[dict, list[dict], list[str]]:
     """The web form: entry rows come as parallel lists (entry_kind, entry_monitor, entry_tag, …)."""
     checks = {"public": form.get("public") == "on", "show_latency": form.get("show_latency") == "on"}
     d = clean_page({k: form.get(k) for k in PAGE_FIELDS} | checks)
-    cols = {k: form.getlist(f"entry_{k}") for k in ("kind", "group", "monitor", "tag", "name")}
+    cols = {k: form.getlist(f"entry_{k}") for k in ("kind", "group", "monitor", "tag", "host", "name")}
     rows = []
     for i, kind in enumerate(cols["kind"]):
         at = {k: (v[i] if i < len(v) else "") for k, v in cols.items()}
         rows.append({"group_name": at["group"], "public_name": at["name"],
                      "monitor_id": at["monitor"] if kind == "monitor" else None,
-                     "tag": at["tag"] if kind == "tag" else None})  # fmt: skip
+                     "tag": at["tag"] if kind == "tag" else None,
+                     "host_id": at["host"] if kind == "host" else None})  # fmt: skip
     entries = clean_entries(rows)
     return d, entries, page_errors(d, entries)
 
@@ -96,9 +100,11 @@ def _save_entries(c, pid: int, entries: list[dict]) -> None:
     c.execute("DELETE FROM status_entries WHERE page_id = %s", (pid,))
     for pos, e in enumerate(entries):
         c.execute(
-            """INSERT INTO status_entries (page_id, group_name, position, monitor_id, tag, public_name)
-               SELECT %s, %s, %s, %s, %s, %s WHERE %s::int IS NULL OR EXISTS (SELECT 1 FROM monitors WHERE id = %s)""",
-            (pid, e["group_name"], pos, e["monitor_id"], e["tag"], e["public_name"], e["monitor_id"], e["monitor_id"]),
+            """INSERT INTO status_entries (page_id, group_name, position, monitor_id, tag, host_id, public_name)
+               SELECT %(pid)s, %(group_name)s, %(pos)s, %(monitor_id)s, %(tag)s, %(host_id)s, %(public_name)s
+               WHERE (%(monitor_id)s::int IS NULL OR EXISTS (SELECT 1 FROM monitors WHERE id = %(monitor_id)s))
+                 AND (%(host_id)s::int IS NULL OR EXISTS (SELECT 1 FROM hosts WHERE id = %(host_id)s))""",
+            e | {"pid": pid, "pos": pos},
         )
 
 

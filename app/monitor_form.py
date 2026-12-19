@@ -13,6 +13,7 @@ from .probes import DNS_TYPES, parse_status_spec, valid_host, validate_url
 DEFAULTS = {
     "name": "",
     "host": "",
+    "host_id": None,
     "mode": "continuous",
     "interval_s": 60,
     "pings": 20,
@@ -76,6 +77,7 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
     d = dict(DEFAULTS)
     d["probe"] = form.get("probe") or "ping"
     d["host"] = (form.get("host") or "").strip()
+    d["host_id"] = int(form.get("host_id")) if str(form.get("host_id") or "").isdigit() else None
     d["url"] = (form.get("url") or "").strip()
     d["http_method"] = (form.get("http_method") or "GET").upper()
     d["expected_status"] = (form.get("expected_status") or "200-399").strip()
@@ -202,6 +204,7 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
 FIELDS = [
     "name",
     "host",
+    "host_id",
     "mode",
     "interval_s",
     "pings",

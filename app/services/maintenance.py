@@ -12,7 +12,7 @@ REPEATS = {"none": N_("once"), "daily": N_("every day"), "weekly": N_("every wee
 
 
 def parse_form(form) -> tuple[dict, list[str]]:
-    """``scope`` is all, tags or monitors; times are local (APP_TIMEZONE) or ISO 8601 with an offset."""
+    """``scope`` is all, tags, monitors or hosts; times are local (APP_TIMEZONE) or ISO 8601 with an offset."""
     from .. import maintenance as timing  # here: that module imports this one
 
     errors = []
@@ -23,6 +23,9 @@ def parse_form(form) -> tuple[dict, list[str]]:
         "tags": parse_tags(form.get("tags") or "") if form.get("scope") == "tags" else [],
         "monitor_ids": sorted({int(v) for v in form.getlist("monitor_ids") if str(v).isdigit()})
         if form.get("scope") == "monitors"
+        else [],
+        "host_ids": sorted({int(v) for v in form.getlist("host_ids") if str(v).isdigit()})
+        if form.get("scope") == "hosts"
         else [],
         "scope": form.get("scope") or "all",
     }
@@ -47,19 +50,39 @@ def parse_form(form) -> tuple[dict, list[str]]:
         errors.append(_("List the tags it applies to."))
     if d["scope"] == "monitors" and not d["monitor_ids"]:
         errors.append(_("Pick the monitors it applies to."))
+    if d["scope"] == "hosts" and not d["host_ids"]:
+        errors.append(_("Pick the hosts it applies to."))
     if d["repeat"] == "none":
         d["repeat_until"] = None
     return d, errors
 
 
-COLUMNS = ("reason", "starts_at", "ends_at", "repeat", "repeat_until", "all_monitors", "tags", "monitor_ids")
+COLUMNS = (
+    "reason",
+    "starts_at",
+    "ends_at",
+    "repeat",
+    "repeat_until",
+    "all_monitors",
+    "tags",
+    "monitor_ids",
+    "host_ids",
+)
+
+
+def scope_of(w: dict) -> str:
+    if w["all_monitors"]:
+        return "all"
+    if w["tags"]:
+        return "tags"
+    return "hosts" if w.get("host_ids") else "monitors"
 
 
 def get(c, wid: int) -> dict:
     w = c.execute("SELECT * FROM maintenance WHERE id = %s", (wid,)).fetchone()
     if not w:
         raise NotFound(_("No such maintenance window."))
-    w["scope"] = "all" if w["all_monitors"] else ("tags" if w["tags"] else "monitors")
+    w["scope"] = scope_of(w)
     return w
 
 

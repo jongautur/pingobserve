@@ -1,23 +1,6 @@
 {% set phase_labels = {'alert': _('alert'), 'ok': _('ok'), 'unknown': _('unknown'), 'pending': _('pending'), 'paused': _('paused'), 'finished': _('finished')} %}
-<div class="summary">
-  {% for p in ['alert','ok','unknown','pending','paused','finished'] %}
-    {% if counts.get(p) %}<span class="badge b-{{ p }}">{{ counts[p] }} {{ phase_labels[p] }}</span>{% endif %}
-  {% endfor %}
-  {% if not monitors and (filters.q or filters.state or filters.tag) %}<span class="muted">{{ _("No monitors match the filter.") }}</span>{% endif %}
-</div>
-
-{% if monitors %}
-<div class="table-wrap"><table class="table">
-  <thead>
-    <tr>
-      <th class="check"><input type="checkbox" id="check-all" data-check-all title="{{ _('Select all shown') }}"></th>
-      <th>{{ _("Status") }}</th><th>{{ _("Name") }}</th><th>{{ _("Target") }}</th><th>{{ _("Type") }}</th>
-      <th class="num">{{ _("Median") }}</th><th class="num">{{ _("Loss") }}</th><th>{{ _("Last check") }}</th><th></th>
-    </tr>
-  </thead>
-  <tbody>
-  {% for m in monitors %}
-    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ display_target(m) ~ ' ' ~ m.notes ~ ' ' ~ m.tags|join(' '))|lower }}" class="row-{{ m.phase }}">
+{% macro row(m, host_text="") %}
+    <tr data-href="/monitors/{{ m.id }}" data-search="{{ (m.name ~ ' ' ~ display_target(m) ~ ' ' ~ m.notes ~ ' ' ~ m.tags|join(' ') ~ ' ' ~ host_text)|lower }}" class="row-{{ m.phase }}{{ ' in-host' if host_text }}">
       <td class="check"><input type="checkbox" name="ids" value="{{ m.id }}" aria-label="{{ m.name }}"></td>
       <td class="nowrap">
         <span class="badge b-{{ m.phase }}">{{ phase_labels.get(m.phase, m.phase) }}</span>
@@ -42,6 +25,37 @@
         <button class="btn small" formaction="/monitors/{{ m.id }}/toggle" formmethod="post">{{ _("Pause") if m.enabled else _("Resume") }}</button>
       </td>
     </tr>
+{% endmacro %}
+<div class="summary">
+  {% for p in ['alert','ok','unknown','pending','paused','finished'] %}
+    {% if counts.get(p) %}<span class="badge b-{{ p }}">{{ counts[p] }} {{ phase_labels[p] }}</span>{% endif %}
+  {% endfor %}
+  {% if not monitors and (filters.q or filters.state or filters.tag) %}<span class="muted">{{ _("No monitors match the filter.") }}</span>{% endif %}
+</div>
+
+{% if monitors %}
+<div class="table-wrap"><table class="table">
+  <thead>
+    <tr>
+      <th class="check"><input type="checkbox" id="check-all" data-check-all title="{{ _('Select all shown') }}"></th>
+      <th>{{ _("Status") }}</th><th>{{ _("Name") }}</th><th>{{ _("Target") }}</th><th>{{ _("Type") }}</th>
+      <th class="num">{{ _("Median") }}</th><th class="num">{{ _("Loss") }}</th><th>{{ _("Last check") }}</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for i in items %}
+    {% if i.host %}{% set h = i.host %}
+    {% set host_text = h.name ~ ' ' ~ h.address %}
+    <tr data-href="/hosts/{{ h.id }}" class="host-row row-{{ i.phase }}" data-search="{{ (host_text ~ ' ' ~ h.tags|join(' ') ~ ' ' ~ i.checks|map(attribute='name')|join(' '))|lower }}">
+      <td class="check"></td>
+      <td class="nowrap"><span class="badge b-{{ i.phase }}">{{ phase_labels.get(i.phase, i.phase) }}</span></td>
+      <td><a href="/hosts/{{ h.id }}">{{ h.name }}</a> <span class="muted small">{{ _("{n} check(s)", n=i.checks|length) }}</span>
+        {% for t in h.tags %}<a class="tag small" href="/?tag={{ t|urlencode }}">{{ t }}</a>{% endfor %}</td>
+      <td class="mono target">{{ h.address }}</td>
+      <td colspan="5"></td>
+    </tr>
+    {% for m in i.checks %}{{ row(m, host_text) }}{% endfor %}
+    {% else %}{{ row(i.monitor) }}{% endif %}
   {% endfor %}
   </tbody>
 </table></div>

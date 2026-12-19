@@ -21,6 +21,8 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
   - **Push (heartbeat)**: a backup job or cron task calls a URL when it has run; silence means trouble.
 - **Measure from several locations.** Run probes in other networks, pick per monitor where it is measured from,
   and alert only when two (or N) locations agree. Probes buffer results on disk and work from behind NAT; or the server calls them.
+- **Hosts.** Group several checks of one machine (ping, TCP ports, HTTPS, certificate) under one host: one row
+  in the list with the worst state, one page with every graph, and mute or maintenance for all of them at once.
 - **Continuous monitors.** Always on, for core links, upstreams and important customers.
 - **Quick watch (*Snögg vöktun*).** Watch a host for a few hours, overnight or for a week. It starts and stops on its own and emails a summary at the end.
   Handy when a customer reports "it drops in the evenings". Type `10.0.0.1`, `mail.example.com:25` or `https://example.com`

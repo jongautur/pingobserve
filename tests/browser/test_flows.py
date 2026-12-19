@@ -259,3 +259,17 @@ def test_passkey_register_and_log_in(server, monkeypatch):
         pg.click("[data-passkey-login]")
         expect(pg).to_have_url(f"{base}/")
         browser.close()
+
+
+def test_add_host_shows_checks_together(page):
+    page.goto("/hosts/new")
+    page.fill("[name=name]", "Edge")
+    page.fill("[name=address]", "192.0.2.50")
+    page.fill("[name=check_ports]", "22")
+    page.click("form button.primary")
+    expect(page.locator("h1")).to_contain_text("Edge")
+    expect(page.locator(".host-check")).to_have_count(2)
+    expect(page.locator("[data-chart] canvas")).to_have_count(2)  # one small graph per check
+    page.goto("/")
+    expect(page.locator("tr.host-row")).to_contain_text("Edge")
+    expect(page.locator("tr.in-host")).to_have_count(2)

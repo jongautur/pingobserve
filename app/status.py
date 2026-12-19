@@ -70,10 +70,11 @@ def compute(c, page: dict) -> dict:
     ).fetchall()
     tags = sorted({e["tag"] for e in entries if e["tag"]})
     ids = [e["monitor_id"] for e in entries if e["monitor_id"]]
+    host_ids = [e["host_id"] for e in entries if e["host_id"]]
     monitors = c.execute(
         """SELECT * FROM monitors
-           WHERE id = ANY(%s) OR (mode = 'continuous' AND tags && %s::text[])""",
-        (ids, tags),
+           WHERE id = ANY(%s) OR (mode = 'continuous' AND (tags && %s::text[] OR host_id = ANY(%s)))""",
+        (ids, tags, host_ids),
     ).fetchall()
     by_id = {m["id"]: m for m in monitors}
     windows = maintenance.load(c)
@@ -104,6 +105,8 @@ def compute(c, page: dict) -> dict:
     for e in entries:
         members = (
             [by_id[e["monitor_id"]]] if e["monitor_id"] in by_id
+            else [m for m in monitors if e["host_id"] and m["host_id"] == e["host_id"] and m["mode"] == "continuous"]
+            if e["host_id"]
             else [m for m in monitors if e["tag"] and e["tag"] in m["tags"] and m["mode"] == "continuous"]
         )  # fmt: skip
         mids = {m["id"] for m in members}
@@ -367,8 +370,9 @@ def pages_list(request: Request, user: dict = Depends(current_user)):
 def _form(request, user, page, entries, is_new, status_code=200, incidents=()):
     with db.conn() as c:
         monitors = c.execute("SELECT id, name, tags FROM monitors WHERE mode = 'continuous' ORDER BY name").fetchall()
+        hosts = c.execute("SELECT id, name FROM hosts ORDER BY name").fetchall()
     tags = sorted({t for m in monitors for t in m["tags"]})
-    return render(request, "status_page_form.html", user, page=page, entries=entries, monitors=monitors,
+    return render(request, "status_page_form.html", user, page=page, entries=entries, monitors=monitors, hosts=hosts,
                   tags=tags, is_new=is_new, status_code=status_code, incidents=incidents,
                   severities=SEVERITIES, update_statuses=UPDATE_STATUSES)  # fmt: skip
 

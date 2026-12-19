@@ -30,17 +30,29 @@ class MaintenanceIn(BaseModel):
     ends_at: datetime | None = None
     repeat: Literal["none", "daily", "weekly"] | None = None
     repeat_until: datetime | None = None
-    scope: Literal["all", "tags", "monitors"] | None = Field(None, description="Which monitors it covers")
+    scope: Literal["all", "tags", "monitors", "hosts"] | None = Field(None, description="Which monitors it covers")
     tags: list[str] | None = None
     monitor_ids: list[int] | None = None
+    host_ids: list[int] | None = Field(None, description="With scope hosts: every check of these hosts")
 
 
 def maint_out(w: dict, now: datetime | None = None) -> dict:
     now = now or datetime.now(UTC)
     nxt = timing.next_occurrence(w, now)
-    keys = ("id", "reason", "starts_at", "ends_at", "repeat", "repeat_until", "tags", "monitor_ids", "created_at")
+    keys = (
+        "id",
+        "reason",
+        "starts_at",
+        "ends_at",
+        "repeat",
+        "repeat_until",
+        "tags",
+        "monitor_ids",
+        "host_ids",
+        "created_at",
+    )
     return {k: w.get(k) for k in keys} | {
-        "scope": "all" if w["all_monitors"] else ("tags" if w["tags"] else "monitors"),
+        "scope": maint.scope_of(w),
         "active": timing.active(w, now),
         "next": {"start": nxt[0], "end": nxt[1]} if nxt else None,
     }
@@ -111,6 +123,7 @@ class EntryIn(BaseModel):
     public_name: str = Field(description="Shown on the page instead of the target")
     monitor_id: int | None = None
     tag: str | None = Field(None, description="Every monitor with this tag, as one row")
+    host_id: int | None = Field(None, description="Every check of this host, as one row")
     group_name: str = ""
 
 
@@ -131,7 +144,7 @@ class StatusPageIn(BaseModel):
 
 def page_out(c, p: dict) -> dict:
     keys = ("id", *pages.PAGE_FIELDS, "created_at", "updated_at")
-    entries = [{k: e[k] for k in ("id", "group_name", "monitor_id", "tag", "public_name")}
+    entries = [{k: e[k] for k in ("id", "group_name", "monitor_id", "tag", "host_id", "public_name")}
                for e in pages.entries_of(c, p["id"])]  # fmt: skip
     return {k: p.get(k) for k in keys} | {"entries": entries}
 

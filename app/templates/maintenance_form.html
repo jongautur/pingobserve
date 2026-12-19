@@ -29,10 +29,14 @@
       <label class="radio"><input type="radio" name="scope" value="all" {{ 'checked' if w.scope == 'all' }}> {{ _("All monitors") }}</label>
       <label class="radio"><input type="radio" name="scope" value="tags" {{ 'checked' if w.scope == 'tags' }}> {{ _("Monitors with a tag") }}</label>
       <label class="radio"><input type="radio" name="scope" value="monitors" {{ 'checked' if w.scope == 'monitors' }}> {{ _("Picked monitors") }}</label>
+      {% if hosts or w.scope == 'hosts' %}<label class="radio"><input type="radio" name="scope" value="hosts" {{ 'checked' if w.scope == 'hosts' }}> {{ _("Picked hosts") }}</label>{% endif %}
     </div>
     <label data-show-when="scope=tags" data-show-keep>{{ _("Tags") }} <input name="tags" value="{{ w.tags|join(', ') }}" placeholder="pop:rvk, core"></label>
     <div class="checks" data-show-when="scope=monitors" data-show-keep>
       {% for m in monitors %}<label class="check"><input type="checkbox" name="monitor_ids" value="{{ m.id }}" {{ 'checked' if m.id in w.monitor_ids }}> {{ m.name }}</label>{% endfor %}
+    </div>
+    <div class="checks" data-show-when="scope=hosts" data-show-keep>
+      {% for h in hosts %}<label class="check"><input type="checkbox" name="host_ids" value="{{ h.id }}" {{ 'checked' if h.id in w.host_ids }}> {{ h.name }} <span class="muted mono">{{ h.address }}</span></label>{% endfor %}
     </div>
   </fieldset>
   <div class="form-actions"><button class="btn primary">{{ _("Plan maintenance") if is_new else _("Save changes") }}</button></div>

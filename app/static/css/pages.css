@@ -54,3 +54,14 @@
 .badge.sev-minor { color: var(--warn); border-color: var(--warn-border); }
 .badge.sev-info { color: var(--info); border-color: var(--info-border); }
 .planned { margin-bottom: .75rem; }
+
+/* Host page: one small graph per check */
+.host-checks { display: grid; gap: 1rem; }
+.host-check-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .25rem; }
+.host-check-head .spacer { flex: 1; }
+.host-check + .host-check { border-top: 1px solid var(--border); padding-top: .75rem; }
+
+/* Monitor list: checks under their host */
+.table tr.host-row td { background: var(--panel2); font-weight: 500; }
+.table tr.in-host td:nth-child(3) { padding-left: 1.75rem; }
+.table tr.in-host td:nth-child(3)::before { content: "└ "; color: var(--muted); }

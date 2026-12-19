@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## Unreleased (0.6)
 
 ### Added
+- **Hosts: several checks on one machine.** "Add host" makes a host with ping, TCP ports, an HTTPS check and
+  the certificate in one go. Its checks measure the host's address (HTTP checks keep their own URL), and a new
+  address moves them all. The monitor list shows each host's checks under it, with the worst state on the host
+  row; the host page shows every check's graph and the recent events together. Each check keeps its own
+  thresholds and alerts. Hosts can be muted at once, maintenance windows and status page rows can cover a
+  whole host, existing monitors can be put on a host (bulk action or the monitor form), and deleting a host
+  keeps its checks unless asked. In the API: `/api/v1/hosts`, `host_id` on monitors, maintenance `host_ids`
+  and status page rows with `host_id`. Database migration 0009.
 - **The JSON API covers what the web interface does**: acknowledge, pause and resume, bulk actions, new push
   URLs, MTR paths, recent events of all monitors, quick watches, share links, maintenance windows, status pages
   and incidents, and for admin tokens probes, channels, users and the audit log. Lists take `limit` and

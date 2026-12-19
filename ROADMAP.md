@@ -10,10 +10,12 @@ settings in one place, browser tests).
 
 ## 0.6.0: planned
 
-- **Multiple probes per host:** watch one host with several checks (e.g. ping, TCP 443 and HTTPS) as
-  one entry, shown together on its page and in the list, with each check alerting on its own.
-- **Security hardening:** login rate limiting, and two-factor login (TOTP) for local users.
-- **API first:** everything the web interface can do, the JSON API can do too, and new features start
+- **Multiple probes per host** (done on the 0.6 branch): watch one host with several checks (e.g. ping,
+  TCP 443 and HTTPS) as one entry, shown together on its page and in the list, with each check alerting on
+  its own.
+- **Security hardening** (done on the 0.6 branch): login rate limiting, two-factor login (authenticator app
+  and passkeys) for local users, session controls, and limits on which internal addresses checks may reach.
+- **API first** (done on the 0.6 branch): everything the web interface can do, the JSON API can do too, and new features start
   with their API. Today the API covers monitors only; it gains hosts, maintenance, acknowledge and mute,
   notification channels, status pages and incidents, share links, probes and events, with the OpenAPI
   description as the contract. The web interface moves towards using the same service layer, so the two

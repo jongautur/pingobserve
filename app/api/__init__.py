@@ -32,6 +32,7 @@ MAX_LIMIT = 1000
 
 TAGS = [
     {"name": "monitors", "description": "Monitors, their measurements, events and MTR paths; quick watches."},
+    {"name": "hosts", "description": "Machines or devices with several checks; each check is a monitor."},
     {"name": "maintenance", "description": "Planned work: no alerts, uptime not counted."},
     {"name": "status pages", "description": "Public status pages and their incidents."},
     {"name": "share links", "description": "Read-only links to one monitor's graph."},
@@ -129,10 +130,11 @@ def iso_or_none(v: datetime | None) -> str | None:
     return v.isoformat() if v else None
 
 
+from . import hosts as _host_routes  # noqa: E402
 from . import management as _management_routes  # noqa: E402  (they use the dependencies above)
 from . import monitors as _monitor_routes  # noqa: E402
 from . import operations as _operation_routes  # noqa: E402
 from .tokens import ui  # noqa: E402, F401  (the token pages, mounted by app.main)
 
-for _r in (_monitor_routes.router, _operation_routes.router, _management_routes.router):
+for _r in (_monitor_routes.router, _host_routes.router, _operation_routes.router, _management_routes.router):
     api.include_router(_r)

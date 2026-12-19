@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ h.name }} · Ping Observe{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css">{% endblock %}
+{% block content %}
+{% set phase_labels = {'alert': _('alert'), 'ok': _('ok'), 'unknown': _('unknown'), 'pending': _('pending'), 'paused': _('paused'), 'finished': _('finished'), 'empty': _('no checks')} %}
+<div class="page-head">
+  <div>
+    <h1>{{ h.name }} {{ ui.badge(h.phase, phase_labels.get(h.phase, h.phase)) }}</h1>
+    <p class="muted"><span class="mono">{{ h.address }}</span> · {{ _("{n} check(s)", n=checks|length) }}
+      {% for t in h.tags %}<a class="tag small" href="/?tag={{ t|urlencode }}">{{ t }}</a>{% endfor %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="/monitors/new?host={{ h.id }}">+ {{ _("Add check") }}</a>
+    <a class="btn" href="/hosts/{{ h.id }}/edit">{{ _("Edit") }}</a>
+    {% if muted %}{{ ui.post_button('/hosts/' ~ h.id ~ '/mute', _("Unmute"), class='') }}
+    {% else %}<form method="post" action="/hosts/{{ h.id }}/mute"><input type="hidden" name="for" value="60"><button class="btn">{{ _("Mute for 1 hour") }}</button></form>{% endif %}
+    <a class="btn" href="/maintenance/new?host={{ h.id }}">{{ _("Plan maintenance") }}</a>
+  </div>
+</div>
+{% if h.notes %}<p class="notes">{{ h.notes }}</p>{% endif %}
+
+{% if checks %}
+<div class="card" data-chart-scope>
+  <div class="chart-head">
+    <div class="seg" id="ranges">
+      {% for r in ['1h','3h','12h','24h','7d','30d'] %}<button data-range="{{ r }}">{{ r }}</button>{% endfor %}
+    </div>
+    <div class="legend-note">
+      <span class="sw sw-med"></span> {{ _("median") }}
+      <span class="sw sw-smoke"></span> {{ _("spread") }}
+      <span class="sw sw-loss"></span> {{ _("loss %") }}
+    </div>
+  </div>
+  <div class="host-checks">
+  {% for m in checks %}
+    <section class="host-check">
+      <div class="host-check-head">
+        {{ ui.badge(m.phase, phase_labels.get(m.phase, m.phase)) }}
+        {% if m.muted %}<span class="icon" title="{{ _('Muted until {time}', time=m.muted_until|dt) }}">🔕</span>{% endif %}
+        {% if m.maintenance %}<span class="icon" title="{{ _('Maintenance: {reason}', reason=m.maintenance) }}">🛠</span>{% endif %}
+        <a href="/monitors/{{ m.id }}"><b>{{ m.name }}</b></a>
+        <span class="mono muted small"><span class="probe-tag">{{ m.probe|upper }}</span> {{ display_target(m) }}</span>
+        <span class="spacer"></span>
+        <span class="small">{{ m.last_median|ms }}{% if m.last_loss is not none %} · {{ '%.0f'|format(m.last_loss) }}%{% endif %}</span>
+      </div>
+      {% if m.probe != 'push' %}<div data-chart data-monitor="{{ m.id }}" data-range="3h" data-height="150"
+           data-i18n='{{ {"median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>{% endif %}
+    </section>
+  {% endfor %}
+  </div>
+</div>
+{% else %}
+{{ ui.empty(_("This host has no checks yet."), "/monitors/new?host=" ~ h.id, "+ " ~ _("Add check")) }}
+{% endif %}
+
+<div class="grid2">
+  <div class="card">
+    <h2>{{ _("Recent events") }}</h2>
+    {% if events %}
+    {% set event_labels = {'alert': _('alert'), 'recovery': _('recovery'), 'summary': _('summary'), 'info': _('info')} %}
+    <table class="table compact"><tbody>
+    {% for e in events %}
+      <tr>
+        <td class="muted nowrap">{{ e.time|dt('%Y-%m-%d %H:%M') }}</td>
+        <td><span class="badge b-ev-{{ e.kind }}">{{ event_labels.get(e.kind, e.kind) }}</span></td>
+        <td><a href="/monitors/{{ e.monitor_id }}">{{ e.monitor_name }}</a>: {{ e.message }}</td>
+      </tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">{{ _("No events yet.") }}</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>{{ _("Delete host") }}</h2>
+    <form method="post" action="/hosts/{{ h.id }}/delete" data-confirm="{{ _('Delete this host?') }}" class="form-grid">
+      <label class="check"><input type="checkbox" name="with_checks"> {{ _("Also delete its {n} check(s) and their data", n=checks|length) }}</label>
+      <p class="hint">{{ _("Otherwise the checks stay, as standalone monitors.") }}</p>
+      <div><button class="btn danger">{{ _("Delete host") }}</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/uPlot.iife.min.js"></script>
+<script src="/static/chart.js?v={{ asset_version }}"></script>
+{% endblock %}

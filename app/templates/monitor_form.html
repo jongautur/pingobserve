@@ -15,8 +15,16 @@
       </select>
     </label>
     {% set host_types = type_names(target=("host", "host_port")) %}
+    {% if hosts %}
+    <label>{{ _("Host") }}
+      <select name="host_id">
+        <option value="">{{ _("None: a standalone monitor") }}</option>
+        {% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if m.host_id == h.id }}>{{ h.name }} ({{ h.address }})</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
     <div class="row2" data-show-when="probe={{ host_types }}">
-      <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host if m.probe in host_types.split(',') }}" class="mono" placeholder="1.1.1.1 / router.example.net"></label>
+      <label data-show-when="host_id=">{{ _("Host or IP") }} <input name="host" value="{{ m.host if m.probe in host_types.split(',') }}" class="mono" placeholder="1.1.1.1 / router.example.net"></label>
       <label data-show-when="probe={{ type_names(target='host_port') }}">{{ _("Port") }} <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" placeholder="443"></label>
     </div>
     {% for t in types.values() if t.hint %}<p class="hint" data-show-when="probe={{ t.name }}">{{ _(t.hint) }}</p>{% endfor %}

@@ -51,6 +51,20 @@ Monitors, their measurements, events and MTR paths; quick watches.
 | `GET /events` | Recent events of all monitors | read |
 | `POST /quick-watch` | Watch a target for a while and email a summary | write |
 
+### Hosts
+
+Machines or devices with several checks; each check is a monitor.
+
+| | | scope |
+|---|---|---|
+| `GET /hosts` | List hosts | read |
+| `POST /hosts` | Create a host, with its checks | write |
+| `GET /hosts/{hid}` | Get a host and its checks | read |
+| `PATCH /hosts/{hid}` | Change a host | write |
+| `DELETE /hosts/{hid}` | Delete a host | write |
+| `POST /hosts/{hid}/checks` | Add a check to a host | write |
+| `POST /hosts/{hid}/mute` | Mute every check of a host (0 = unmute) | write |
+
 ### Maintenance
 
 Planned work: no alerts, uptime not counted.

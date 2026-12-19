@@ -23,7 +23,12 @@ MAX_OCCURRENCES = 2000  # per query, so a year of a daily window is fine
 
 
 def applies(w: dict, m: dict) -> bool:
-    return bool(w["all_monitors"] or m["id"] in w["monitor_ids"] or set(w["tags"]) & set(m.get("tags") or ()))
+    return bool(
+        w["all_monitors"]
+        or m["id"] in w["monitor_ids"]
+        or (m.get("host_id") and m["host_id"] in (w.get("host_ids") or ()))
+        or set(w["tags"]) & set(m.get("tags") or ())
+    )
 
 
 def _at(day: date, like: datetime) -> datetime:
@@ -117,11 +122,13 @@ def maintenance_list(request: Request, user: dict = Depends(current_user)):
     with db.conn() as c:
         rows = c.execute("SELECT * FROM maintenance ORDER BY starts_at DESC").fetchall()
         names = {m["id"]: m["name"] for m in _monitors(c)}
+        host_names = {h["id"]: h["name"] for h in c.execute("SELECT id, name FROM hosts")}
     upcoming, past = [], []
     for w in rows:
         w["active"] = active(w, now)
         w["next"] = next_occurrence(w, now)
         w["monitor_names"] = [names.get(i, f"#{i}") for i in w["monitor_ids"]]
+        w["host_names"] = [host_names.get(i, f"#{i}") for i in w["host_ids"]]
         (upcoming if w["active"] or w["next"] else past).append(w)
     upcoming.sort(key=lambda w: (not w["active"], w["next"][0] if w["next"] else now))
     return render(request, "maintenance.html", user, upcoming=upcoming, past=past[:20], repeats=REPEATS)
@@ -130,6 +137,7 @@ def maintenance_list(request: Request, user: dict = Depends(current_user)):
 def _form(request, user, w, is_new, status_code=200):
     with db.conn() as c:
         monitors = _monitors(c)
+        hosts = c.execute("SELECT id, name, address FROM hosts ORDER BY name").fetchall()
     return render(
         request,
         "maintenance_form.html",
@@ -137,6 +145,7 @@ def _form(request, user, w, is_new, status_code=200):
         w=w,
         is_new=is_new,
         monitors=monitors,
+        hosts=hosts,
         repeats=REPEATS,
         status_code=status_code,
     )
@@ -151,12 +160,15 @@ def maintenance_new(request: Request, user: dict = Depends(current_user)):
         "scope": "all",
         "tags": [],
         "monitor_ids": [],
+        "host_ids": [],
         "starts_at": start,
         "ends_at": start + timedelta(hours=2),
         "repeat_until": None,
     }
     if request.query_params.get("monitor", "").isdigit():  # "plan maintenance" from a monitor page
         w |= {"scope": "monitors", "monitor_ids": [int(request.query_params["monitor"])]}
+    if request.query_params.get("host", "").isdigit():  # "plan maintenance" from a host page
+        w |= {"scope": "hosts", "host_ids": [int(request.query_params["host"])]}
     return _form(request, user, w, True)
 
 

@@ -9,12 +9,14 @@ with ``services.as_form``.
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
+from starlette.datastructures import FormData
+
 from .. import audit, maintenance, netguard, push
 from ..config import settings
 from ..i18n import _
 from ..mailer import parse_recipients
 from ..monitor_form import DEFAULTS, FIELDS, parse_monitor_form, parse_tags
-from ..monitor_types import DEFAULT_ATTEMPTS
+from ..monitor_types import DEFAULT_ATTEMPTS, TYPES
 from ..probes import display_target, parse_target
 from ..security import hash_token
 from ..web import monitor_phase
@@ -82,11 +84,54 @@ def picked_channels(form) -> list[int]:
     return sorted({int(v) for v in form.getlist("channel_ids") if str(v).isdigit()})
 
 
-def _validate(form) -> dict:
+def _validate(form, c=None) -> dict:
+    form = _with_host(c, form) if c is not None else form
     d, errors = parse_monitor_form(form)
     if errors:
         raise Invalid(errors=errors)
     return d
+
+
+HOST_TARGETS = ("host", "host_port")
+
+
+def check_label(probe: str, port=None) -> str:
+    """A short name for a check on a host: "ping", "TCP 22", "HTTPS", "certificate", "MTR"."""
+    port = str(port or "").strip()
+    return {
+        "ping": "ping",
+        "tcp": f"TCP {port}".strip(),
+        "http": "HTTP",
+        "tls": _("certificate") + (f" {port}" if port and port != "443" else ""),
+        "mtr": "MTR",
+        "dns": "DNS",
+        "push": "push",
+    }.get(probe, probe)
+
+
+def names_measuring_host() -> list[str]:
+    """Monitor types whose target is the host's address (not a URL, a DNS name or nothing)."""
+    return [t.name for t in TYPES.values() if t.target in HOST_TARGETS]
+
+
+def _with_host(c, form):
+    """A check on a host measures the host's address: it replaces the form's own (HTTP checks keep
+    their URL). A name left empty becomes "<host> <type>"."""
+    hid = str(form.get("host_id") or "")
+    if not hid.isdigit():
+        return form
+    host = c.execute("SELECT * FROM hosts WHERE id = %s", (int(hid),)).fetchone()
+    if host is None:
+        raise Invalid(_("No such host."))
+    probe = form.get("probe") or "ping"
+    t = TYPES.get(probe)
+    items = [(k, v) for k, v in form.multi_items() if k not in ("host", "name")]
+    if t and t.target in HOST_TARGETS:
+        items.append(("host", host["address"]))
+    else:
+        items.append(("host", form.get("host") or ""))
+    name = (form.get("name") or "").strip() or f"{host['name']} {check_label(probe, form.get('port'))}"
+    return FormData(items + [("name", name)])
 
 
 def _save_channels(c, mid: int, ids: list[int]) -> None:
@@ -107,7 +152,7 @@ def _new_push_token(c, mid: int) -> str:
 def create(c, actor: dict, form: Mapping, channel_ids: list[int] = ()) -> tuple[dict, str | None]:
     """Returns the new monitor, and for a push monitor the token of its push URL (shown once).
     ``channel_ids``: notification channels picked for this monitor itself."""
-    d = _validate(_form(form))
+    d = _validate(_form(form), c)
     with c.transaction():
         mid = c.execute(
             f"INSERT INTO monitors ({', '.join(FIELDS)}, created_by) VALUES ({', '.join(['%s'] * len(FIELDS))}, %s)"
@@ -125,7 +170,7 @@ def update(c, actor: dict, mid: int, form: Mapping, channel_ids: list[int] | Non
     ``merged_form`` for partial changes). ``channel_ids`` None keeps the monitor's channels."""
     with c.transaction():
         old = get(c, mid)
-        d = _validate(_form(form))
+        d = _validate(_form(form), c)
         extra = ""
         # A window moved into the future again: a new summary should be sent.
         if d["mode"] == "scheduled" and d["ends_at"] and d["ends_at"] > datetime.now(UTC):

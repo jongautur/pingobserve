@@ -19,6 +19,7 @@ from . import (
     audit,
     channels,
     db,
+    hosts,
     maintenance,
     metrics,
     monitor_types,
@@ -40,6 +41,7 @@ from .monitor_types import DEFAULT_ATTEMPTS, TYPES
 from .probe_api import router as probe_router
 from .probes import DNS_TYPES, display_target
 from .services import Invalid, NotFound, ServiceError
+from .services import hosts as host_service
 from .services import monitors as monitor_service
 from .services import users as user_service
 from .web import (
@@ -101,6 +103,7 @@ app.include_router(probe_router)
 app.include_router(import_router)  # before /monitors/{mid}
 app.include_router(channels.router)
 app.include_router(maintenance.router)
+app.include_router(hosts.router)
 app.include_router(share.router)
 app.include_router(status.router)
 app.include_router(probes_admin.router)
@@ -167,6 +170,7 @@ def dashboard(request: Request, q: str = "", tag: str = "", state: str = "", use
     tag = tag.strip().lower()
     with db.conn() as c:
         everything = monitor_service.listing(c)
+        hosts = host_service.listing(c, everything)
     all_tags: dict[str, int] = {}
     for r in everything:
         for t in r["tags"]:
@@ -177,7 +181,25 @@ def dashboard(request: Request, q: str = "", tag: str = "", state: str = "", use
         counts[r["phase"]] = counts.get(r["phase"], 0) + 1
     tpl = "_monitor_table.html" if request.headers.get("HX-Request") else "dashboard.html"
     filters = {"q": q.strip(), "tag": tag, "state": state}
-    return render(request, tpl, user, monitors=rows, counts=counts, all_tags=sorted(all_tags.items()), filters=filters)
+    return render(request, tpl, user, monitors=rows, items=_grouped(rows, hosts), hosts=hosts, counts=counts,
+                  all_tags=sorted(all_tags.items()), filters=filters)  # fmt: skip
+
+
+def _grouped(rows: list[dict], hosts: list[dict]) -> list[dict]:
+    """The list's rows: each host (with the checks that pass the filter, worst first) and each
+    standalone monitor, ordered by state and name. A host's state is its worst shown check's."""
+    by_host: dict[int, list[dict]] = {}
+    items = []
+    for r in rows:
+        if r["host_id"]:
+            by_host.setdefault(r["host_id"], []).append(r)
+        else:
+            items.append({"monitor": r, "phase": r["phase"], "name": r["name"]})
+    for h in hosts:
+        if checks := by_host.get(h["id"]):
+            items.append({"host": h, "checks": checks, "phase": host_service.worst(checks), "name": h["name"]})
+    items.sort(key=lambda i: (monitor_service.PHASE_ORDER.get(i["phase"], 9), i["name"].lower()))
+    return items
 
 
 # --------------------------------------------------------------------------- #
@@ -215,9 +237,15 @@ def _form_page(request, user, m, is_new, picked, status_code=200):
         channels=_channel_choices(),
         picked=picked,
         probes=_probe_choices(),
+        hosts=_host_choices(),
         dns_types=DNS_TYPES,
         status_code=status_code,
     )
+
+
+def _host_choices() -> list[dict]:
+    with db.conn() as c:
+        return c.execute("SELECT id, name, address FROM hosts ORDER BY name").fetchall()
 
 
 def _probe_choices() -> list[dict]:
@@ -228,6 +256,12 @@ def _probe_choices() -> list[dict]:
 @app.get("/monitors/new")
 def monitor_new(request: Request, user: dict = Depends(current_user)):
     m = dict(DEFAULTS, notify_emails=user["email"])
+    hid = request.query_params.get("host", "")
+    if hid.isdigit():  # "Add check" on a host page
+        with db.conn() as c:
+            host = c.execute("SELECT * FROM hosts WHERE id = %s", (int(hid),)).fetchone()
+        if host:
+            m |= {"host_id": host["id"], "tags": host["tags"], "url": f"https://{host['address']}/"}
     return _form_page(request, user, m, True, [])
 
 
@@ -277,6 +311,9 @@ def monitor_detail(request: Request, mid: int, tab: str = "overview", user: dict
     with db.conn() as c:
         # Always needed: the header (maintenance, mute, acknowledge) and the tab bar.
         ctx["window"] = maintenance.covering(maintenance.load(c), m, now)
+        ctx["host"] = (
+            c.execute("SELECT id, name FROM hosts WHERE id = %s", (m["host_id"],)).fetchone() if m["host_id"] else None
+        )
         acked = None
         if m["acked_by"]:
             acked = c.execute("SELECT username FROM users WHERE id = %s", (m["acked_by"],)).fetchone()
@@ -423,8 +460,12 @@ async def monitor_bulk(request: Request, user: dict = Depends(current_user)):
     until = mute_until(form.get("for") or "60", datetime.now(UTC))
     try:
         with db.conn() as c:
-            n = monitor_service.bulk(c, user, ids, form.get("action") or "", form.get("tag") or "", until)
-    except Invalid as exc:
+            if form.get("action") == "host":
+                hid = form.get("host_id") or ""
+                n = host_service.assign(c, user, ids, int(hid) if hid.isdigit() else None)
+            else:
+                n = monitor_service.bulk(c, user, ids, form.get("action") or "", form.get("tag") or "", until)
+    except ServiceError as exc:
         _flash_errors(request, exc)
         return _back(request)
     flash(request, _("Done: {n} monitor(s) changed.", n=n), "success")
