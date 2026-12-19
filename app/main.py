@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, channels, db, maintenance
+from . import __version__, channels, db, maintenance, share, status
 from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
@@ -73,6 +73,8 @@ app.include_router(probe_router)
 app.include_router(import_router)  # before /monitors/{mid}
 app.include_router(channels.router)
 app.include_router(maintenance.router)
+app.include_router(share.router)
+app.include_router(status.router)
 
 
 @app.exception_handler(LoginRequired)
@@ -249,6 +251,7 @@ def monitor_detail(request: Request, mid: int, user: dict = Depends(current_user
         ).fetchone()
         notified = [ch["name"] for ch in channels.for_monitor(c, m)]
         window = maintenance.covering(maintenance.load(c), m, now)
+        links = share.links_for(c, mid)
         acked_by = (
             c.execute("SELECT username FROM users WHERE id = %s", (m["acked_by"],)).fetchone()
             if m["acked_by"]
@@ -267,6 +270,8 @@ def monitor_detail(request: Request, mid: int, user: dict = Depends(current_user
         window=window,
         muted=bool(m["muted_until"] and m["muted_until"] > now),
         acked_by=acked_by["username"] if acked_by else None,
+        share_links=links,
+        new_share_link=request.session.pop("new_share_link", None),
     )
 
 
@@ -486,8 +491,9 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
     with db.conn() as c:
         mid = c.execute(
             """INSERT INTO monitors (name, host, probe, port, url, pings, mode, starts_at, ends_at,
-                                     notify_emails, alerts_enabled, loss_threshold, consecutive, notes, created_by)
-               VALUES (%s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s) RETURNING id""",
+                                     notify_emails, alerts_enabled, loss_threshold, consecutive, notes, created_by,
+                                     share_in_summary)
+               VALUES (%s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s, %s, 10, 3, %s, %s, %s) RETURNING id""",
             (
                 name,
                 target["host"],
@@ -501,6 +507,7 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
                 form.get("alerts_enabled") == "on",
                 (form.get("notes") or "").strip(),
                 user["id"],
+                form.get("share_in_summary") == "on",
             ),
         ).fetchone()["id"]
     until = end.astimezone(settings.timezone).strftime("%Y-%m-%d %H:%M")
@@ -515,49 +522,11 @@ async def watch_create(request: Request, user: dict = Depends(current_user)):
 # --------------------------------------------------------------------------- #
 # Graph data
 # --------------------------------------------------------------------------- #
-RANGES = {  # range -> (span, bucket to group by; None = every round)
-    "1h": (timedelta(hours=1), None),
-    "3h": (timedelta(hours=3), None),
-    "12h": (timedelta(hours=12), None),
-    "24h": (timedelta(hours=24), timedelta(minutes=2)),
-    "7d": (timedelta(days=7), timedelta(minutes=15)),
-    "30d": (timedelta(days=30), timedelta(hours=1)),
-    "1y": (timedelta(days=365), timedelta(days=1)),
-}
-
-
-def _bucket_for(span: timedelta) -> timedelta | None:
-    for delta, bucket in RANGES.values():
-        if span <= delta:
-            return bucket
-    return timedelta(days=1)
-
-
 @app.get("/api/monitors/{mid}/series")
 def series(mid: int, range: str = "3h", probe: int = 1, user: dict = Depends(current_user)):  # noqa: A002
     m = _get_monitor(mid)
-    now = datetime.now(UTC)
-    if range == "window" and m["starts_at"]:
-        start, end = m["starts_at"], min(m["ends_at"] or now, now)
-        end = max(end, start + timedelta(minutes=5))
-        bucket = _bucket_for(end - start)
-    else:
-        delta, bucket = RANGES.get(range, RANGES["3h"])
-        start, end = now - delta, now
-
     with db.conn() as c:
-        src, bucket, rows, stats = graph_data.query(c, mid, probe, start, end, now, bucket)
-        windows = maintenance.intervals_for(c, m, start, end)
-
-    return {
-        "start": start.timestamp(),
-        "end": end.timestamp(),
-        "bucket": int(bucket.total_seconds()) if bucket else None,
-        "source": src.table,
-        "data": {k: [r[k] for r in rows] for k in graph_data.COLS},
-        "stats": stats,
-        "maintenance": windows,
-    }
+        return graph_data.payload(c, m, range, probe)
 
 
 # --------------------------------------------------------------------------- #

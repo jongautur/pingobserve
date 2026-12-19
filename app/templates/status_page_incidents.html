@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page.title }}</h1>
+  <a class="btn" href="/status/{{ page.slug }}" target="_blank" rel="noopener">{{ _("Open the page") }}</a>
+</div>
+{% include "_incidents_admin.html" %}
+{% endblock %}

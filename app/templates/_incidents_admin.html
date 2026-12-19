@@ -1,0 +1,26 @@
+<div class="card" id="incidents">
+  <h2>{{ _("Incidents") }}</h2>
+  <form method="post" action="/status-pages/{{ page.id }}/incidents" class="stack">
+    <div class="row2">
+      <label>{{ _("Title") }} <input name="title" required placeholder="{{ _('Packet loss towards Akureyri') }}"></label>
+      <label>{{ _("Severity") }}
+        <select name="severity">{% for k, label in severities.items() %}<option value="{{ k }}" {{ 'selected' if k == 'minor' }}>{{ _(label) }}</option>{% endfor %}</select>
+      </label>
+    </div>
+    <label>{{ _("First message") }} <textarea name="message" rows="2" required placeholder="{{ _('We are looking into reports of…') }}"></textarea></label>
+    <div><button class="btn">{{ _("Post incident") }}</button></div>
+  </form>
+  {% for i in incidents %}
+    <div class="incident {{ 'resolved' if i.resolved_at }}">
+      <h3>{{ i.title }} <span class="badge sev-{{ i.severity }}">{{ _(severities[i.severity]) }}</span>{% if i.resolved_at %} <span class="badge b-ok">{{ _("resolved") }}</span>{% endif %}</h3>
+      {% for u in i.updates %}<p><b>{{ _(update_statuses.get(u.status, u.status)) }}</b> <span class="muted">{{ u.created_at|dt }}</span> – {{ u.message }}</p>{% endfor %}
+      {% if not i.resolved_at %}
+      <form method="post" action="/status-pages/{{ page.id }}/incidents/{{ i.id }}" class="inline-form wrap">
+        <select name="status">{% for k, label in update_statuses.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        <input name="message" required placeholder="{{ _('What changed?') }}" class="grow">
+        <button class="btn small">{{ _("Post update") }}</button>
+      </form>
+      {% endif %}
+    </div>
+  {% else %}<p class="muted">{{ _("No incidents.") }}</p>{% endfor %}
+</div>

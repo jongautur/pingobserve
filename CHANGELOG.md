@@ -28,6 +28,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Mute** a monitor for 1 hour, 4 hours, until 08:00 or a week, and **acknowledge** an alert. A recovery is only
   announced if the alert was.
 - Graphs show uptime for the range.
+- **Share links:** a read-only link to one monitor's graph that works without logging in, for a fixed period
+  (a quick watch's window, the last 24 hours or 7 days) or live, valid 1–90 days, with an optional note and the
+  target hidden if wanted. Links can be revoked and show how often they were opened. A quick watch can put such a
+  link in its summary email, to forward to the customer.
+- **Status pages** in the style of Uptime Kuma: groups of rows, each a monitor or all monitors with a tag shown as
+  one, with current state, uptime over 24 hours to 90 days, a bar per day, an optional latency line, incidents with
+  updates and upcoming maintenance. Targets are never shown. Public or login-only, cached for 30 seconds,
+  also as JSON, with status and uptime badges (SVG) for each row.
 - **Separate roles: web, core and probe**, all from one image.
   - Probes need no database: they fetch their monitors from web (ETag, so unchanged config costs a 304) and send
     results back in batches with a token. They keep measuring and buffer results while web is unreachable.

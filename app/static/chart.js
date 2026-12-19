@@ -5,6 +5,7 @@
   const el = document.getElementById('chart');
   if (!el) return;
   const mid = el.dataset.monitor;
+  const seriesUrl = el.dataset.seriesUrl || `/api/monitors/${mid}/series`;
   const statsEl = document.getElementById('stats');
   const t = JSON.parse(el.dataset.i18n || '{}');
   const tr = (k, fallback) => t[k] || fallback;
@@ -105,8 +106,9 @@
   }
 
   async function load() {
-    const res = await fetch(`/api/monitors/${mid}/series?range=${encodeURIComponent(range)}`);
+    const res = await fetch(`${seriesUrl}?range=${encodeURIComponent(range)}`);
     if (res.status === 401) { location.href = '/login'; return; }
+    if (!res.ok) return;
     render(await res.json());
   }
 

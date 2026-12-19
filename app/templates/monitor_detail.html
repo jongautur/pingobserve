@@ -98,6 +98,47 @@
   </div>
 </div>
 
+<div class="card" id="share">
+  <h2>{{ _("Share") }}</h2>
+  {% if new_share_link %}
+    <div class="flash flash-success">
+      <p>{{ _("New link – copy it now, it can't be shown again:") }}</p>
+      <input class="mono copy" readonly value="{{ new_share_link }}" onclick="this.select()">
+    </div>
+  {% endif %}
+  <p class="muted">{{ _("A read-only link to this graph that works without logging in, for a customer or a colleague.") }}</p>
+  <form method="post" action="/monitors/{{ m.id }}/share" class="inline-form wrap">
+    <select name="period" aria-label="{{ _('Period') }}">
+      {% if m.mode == 'scheduled' %}<option value="window">{{ _("The window") }}</option>{% endif %}
+      <option value="live">{{ _("Live graph (up to 30 days back)") }}</option>
+      <option value="24h">{{ _("The last 24 hours, fixed") }}</option>
+      <option value="7d">{{ _("The last 7 days, fixed") }}</option>
+    </select>
+    <select name="days" aria-label="{{ _('Valid for') }}">
+      <option value="1">{{ _("valid 1 day") }}</option>
+      <option value="7" selected>{{ _("valid 7 days") }}</option>
+      <option value="30">{{ _("valid 30 days") }}</option>
+      <option value="90">{{ _("valid 90 days") }}</option>
+    </select>
+    <input name="note" placeholder="{{ _('Note shown on the page (optional)') }}">
+    <label class="check"><input type="checkbox" name="show_target" checked> {{ _("Show the target") }}</label>
+    <button class="btn small">{{ _("Create link") }}</button>
+  </form>
+  {% if share_links %}
+  <table class="table compact">
+    <tbody>
+    {% for l in share_links %}
+      <tr>
+        <td>{% if l.period_start %}{{ l.period_start|dt }} → {{ l.period_end|dt }}{% else %}{{ _("live") }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}</td>
+        <td class="muted">{{ _("by {user}", user=l.created_by_name or '–') }} · {{ _("expires {when}", when=l.expires_at|ago) }} · {{ _("{n} views", n=l.views) }}</td>
+        <td class="right"><form method="post" action="/monitors/{{ m.id }}/share/{{ l.id }}/revoke"><button class="btn small danger">{{ _("Revoke") }}</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
 <div class="card">
   <h2>{{ _("Events") }}</h2>
   {% if events %}

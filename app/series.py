@@ -7,8 +7,9 @@ reads a few hundred rows instead of half a million.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
+from . import maintenance
 from .config import settings
 from .db import ROLLUP_5M_MIN_DAYS
 
@@ -109,3 +110,53 @@ def query(c, monitor_id: int, probe_id: int, start: datetime, end: datetime, now
             args,
         ).fetchone()
     return src, bucket, rows, stats
+
+
+RANGES = {  # range -> (span, bucket to group by; None = every round)
+    "1h": (timedelta(hours=1), None),
+    "3h": (timedelta(hours=3), None),
+    "12h": (timedelta(hours=12), None),
+    "24h": (timedelta(hours=24), timedelta(minutes=2)),
+    "7d": (timedelta(days=7), timedelta(minutes=15)),
+    "30d": (timedelta(days=30), timedelta(hours=1)),
+    "1y": (timedelta(days=365), timedelta(days=1)),
+}
+
+
+def bucket_for(span: timedelta) -> timedelta | None:
+    for delta, bucket in RANGES.values():
+        if span <= delta:
+            return bucket
+    return timedelta(days=1)
+
+
+def payload(c, m: dict, range_: str, probe_id: int = 1, period: tuple | None = None, allowed=None) -> dict:
+    """Graph JSON for one monitor.
+
+    ``range_`` is one of RANGES or "window" (a quick watch's window). ``period`` forces a fixed
+    (start, end), as for a share link of a past window; ``allowed`` limits which ranges may be asked for."""
+    now = datetime.now(UTC)
+    if period:
+        start, end = period[0], min(period[1], now)
+        end = max(end, start + timedelta(minutes=5))
+        bucket = bucket_for(end - start)
+    elif range_ == "window" and m["starts_at"]:
+        start, end = m["starts_at"], min(m["ends_at"] or now, now)
+        end = max(end, start + timedelta(minutes=5))
+        bucket = bucket_for(end - start)
+    else:
+        if range_ not in RANGES or (allowed is not None and range_ not in allowed):
+            range_ = "3h"
+        delta, bucket = RANGES[range_]
+        start, end = now - delta, now
+
+    src, bucket, rows, stats = query(c, m["id"], probe_id, start, end, now, bucket)
+    return {
+        "start": start.timestamp(),
+        "end": end.timestamp(),
+        "bucket": int(bucket.total_seconds()) if bucket else None,
+        "source": src.table,
+        "data": {k: [r[k] for r in rows] for k in COLS},
+        "stats": stats,
+        "maintenance": maintenance.intervals_for(c, m, start, end),
+    }

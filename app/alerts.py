@@ -8,7 +8,7 @@ evaluated here, in the same transaction that stores them. Notifications go to th
 
 from datetime import datetime, timedelta
 
-from . import channels, db, maintenance, outbox
+from . import channels, db, maintenance, outbox, share
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients
@@ -329,6 +329,9 @@ def build_summaries() -> int:
                     + _("Graph")
                     + f": {monitor_url(m['id'])}\n"
                 )
+                if m["share_in_summary"]:
+                    link = share.create(c, m, "window", 30, True, "", m["created_by"])
+                    body += _("Graph without logging in (valid 30 days)") + f": {link}\n"
                 notify(c, m, "summary", subject, body, eid, m["ends_at"], verdict, parse_recipients(m["notify_emails"]))
                 n += 1
     return n
