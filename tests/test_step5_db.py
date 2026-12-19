@@ -143,7 +143,7 @@ def test_hops_are_stored_and_shown(ui, api):
     assert q("SELECT count(*) AS n FROM hops")[0]["n"] == 2
     frag = ui.get(f"/monitors/{mid}/hops").text
     assert "10.0.0.1" in frag and "100%" in frag
-    assert "Path to the target" in ui.get(f"/monitors/{mid}").text
+    assert "Path to the target" in ui.get(f"/monitors/{mid}?tab=path").text
 
 
 # --------------------------------------------------------------------------- push

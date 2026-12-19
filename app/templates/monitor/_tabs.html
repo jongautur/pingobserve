@@ -1,0 +1,8 @@
+{#- The tab bar and the active tab's panel; htmx swaps this whole block when a tab is picked. -#}
+{% import "_ui.html" as ui with context %}
+<div id="monitor-tabs">
+  {{ ui.tabs(tab_items, tab, target="#monitor-tabs") }}
+  <div class="tab-panel" role="tabpanel">
+    {% include "monitor/tab_" ~ tab ~ ".html" %}
+  </div>
+</div>

@@ -1,0 +1,6 @@
+<div class="card">
+  {% if events %}
+  {% include "monitor/_events_table.html" %}
+  {% if events|length >= event_limit %}<p class="muted small">{{ _("Showing the latest {n}.", n=event_limit) }}</p>{% endif %}
+  {% else %}<p class="muted">{{ _("No events yet.") }}</p>{% endif %}
+</div>

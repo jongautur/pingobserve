@@ -77,7 +77,7 @@ async def share_create(request: Request, mid: int, user: dict = Depends(current_
     request.session["new_share_link"] = url  # shown once, on the monitor page
     audit.log(user, "create", "share_link", mid, m["name"])
     flash(request, _("Share link created. Copy it now: it can't be shown again."), "success")
-    return RedirectResponse(f"/monitors/{mid}#share", status_code=303)
+    return RedirectResponse(f"/monitors/{mid}?tab=sharing", status_code=303)
 
 
 @router.post("/monitors/{mid}/share/{lid}/revoke")
@@ -89,7 +89,7 @@ def share_revoke(request: Request, mid: int, lid: int, user: dict = Depends(curr
         )
     audit.log(user, "revoke", "share_link", lid)
     flash(request, _("Share link revoked."), "success")
-    return RedirectResponse(f"/monitors/{mid}#share", status_code=303)
+    return RedirectResponse(f"/monitors/{mid}?tab=sharing", status_code=303)
 
 
 def links_for(c, mid: int) -> list[dict]:

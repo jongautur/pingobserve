@@ -275,53 +275,65 @@ def _get_monitor(mid: int) -> dict:
     return m
 
 
+MONITOR_TABS = {
+    "overview": N_("Overview"),
+    "events": N_("Events"),
+    "path": N_("Path & locations"),
+    "sharing": N_("Sharing"),
+    "settings": N_("Settings"),
+}
+EVENT_LIMIT = 200
+
+
 @app.get("/monitors/{mid}")
-def monitor_detail(request: Request, mid: int, user: dict = Depends(current_user)):
+def monitor_detail(request: Request, mid: int, tab: str = "overview", user: dict = Depends(current_user)):
     m = _get_monitor(mid)
     now = datetime.now(UTC)
+    shown = [k for k in MONITOR_TABS if k != "path" or m["probe"] == "mtr" or len(m["probe_ids"]) > 1]
+    if tab not in shown:
+        tab = "overview"
+    ctx: dict = {"m": m, "tab": tab}
     with db.conn() as c:
-        events = c.execute("SELECT * FROM events WHERE monitor_id = %s ORDER BY time DESC LIMIT 50", (mid,)).fetchall()
-        last = c.execute(
-            "SELECT * FROM measurements WHERE monitor_id = %s ORDER BY time DESC LIMIT 1", (mid,)
-        ).fetchone()
-        notified = [ch["name"] for ch in channels.for_monitor(c, m)]
-        window = maintenance.covering(maintenance.load(c), m, now)
+        # Always needed: the header (maintenance, mute, acknowledge) and the tab bar.
+        ctx["window"] = maintenance.covering(maintenance.load(c), m, now)
+        acked = None
+        if m["acked_by"]:
+            acked = c.execute("SELECT username FROM users WHERE id = %s", (m["acked_by"],)).fetchone()
+        ctx["acked_by"] = acked["username"] if acked else None
         links = share.links_for(c, mid)
-        locations = c.execute(
+        ctx["locations"] = c.execute(
             """SELECT p.id, p.name, p.last_seen, s.fail_count, s.last_check, s.last_error
                FROM probes p LEFT JOIN monitor_probe_state s ON s.probe_id = p.id AND s.monitor_id = %s
                WHERE p.id = ANY(%s) ORDER BY p.id""",
             (mid, list(m["probe_ids"])),
         ).fetchall()
-        hop_times = []
-        if m["probe"] == "mtr":
-            hop_times = [r["time"] for r in c.execute(
+        if tab in ("overview", "events"):
+            limit = EVENT_LIMIT if tab == "events" else 5
+            ctx["events"] = c.execute(
+                "SELECT * FROM events WHERE monitor_id = %s ORDER BY time DESC LIMIT %s", (mid, limit)
+            ).fetchall()
+            ctx["event_limit"] = limit
+        if tab == "overview":
+            ctx["last"] = c.execute(
+                "SELECT * FROM measurements WHERE monitor_id = %s ORDER BY time DESC LIMIT 1", (mid,)
+            ).fetchone()
+            ctx["default_range"] = "window" if m["mode"] == "scheduled" and m["starts_at"] else "3h"
+            ctx["new_push_url"] = request.session.pop("new_push_url", None)
+        if tab == "path" and m["probe"] == "mtr":
+            ctx["hop_times"] = [r["time"] for r in c.execute(
                 "SELECT DISTINCT time FROM hops WHERE monitor_id = %s AND time > now() - interval '1 day' "
                 "ORDER BY time DESC LIMIT 60", (mid,))]  # fmt: skip
-        acked_by = (
-            c.execute("SELECT username FROM users WHERE id = %s", (m["acked_by"],)).fetchone()
-            if m["acked_by"]
-            else None
-        )
-    default_range = "window" if m["mode"] == "scheduled" and m["starts_at"] else "3h"
-    return render(
-        request,
-        "monitor_detail.html",
-        user,
-        m=m,
-        events=events,
-        last=last,
-        default_range=default_range,
-        channel_names=notified,
-        window=window,
-        muted=bool(m["muted_until"] and m["muted_until"] > now),
-        acked_by=acked_by["username"] if acked_by else None,
-        share_links=links,
-        new_share_link=request.session.pop("new_share_link", None),
-        new_push_url=request.session.pop("new_push_url", None),
-        locations=locations,
-        hop_times=hop_times,
-    )
+        if tab == "sharing":
+            ctx["share_links"] = links
+            ctx["new_share_link"] = request.session.pop("new_share_link", None)
+        if tab == "settings":
+            ctx["channel_names"] = [ch["name"] for ch in channels.for_monitor(c, m)]
+    counts = {"sharing": len(links)}
+    ctx["tab_items"] = [(k, _(MONITOR_TABS[k]), f"/monitors/{mid}?tab={k}", counts.get(k)) for k in shown]
+    ctx["muted"] = bool(m["muted_until"] and m["muted_until"] > now)
+    if request.headers.get("HX-Target") == "monitor-tabs":
+        return render(request, "monitor/_tabs.html", user, **ctx)
+    return render(request, "monitor_detail.html", user, **ctx)
 
 
 @app.get("/monitors/{mid}/hops")

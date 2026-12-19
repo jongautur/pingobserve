@@ -63,7 +63,7 @@
 <nav class="tabs" role="tablist">
   {%- for t in items %}
   <a href="{{ t[2] }}" role="tab" class="{{ 'active' if t[0] == active }}" aria-selected="{{ 'true' if t[0] == active else 'false' }}"
-     {%- if target %} hx-get="{{ t[2] }}" hx-target="{{ target }}" hx-select="{{ target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}>
+     {%- if target %} hx-get="{{ t[2] }}" hx-target="{{ target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}>
     {{- t[1] }}{% if t|length > 3 and t[3] %}<span class="count">{{ t[3] }}</span>{% endif %}</a>
   {%- endfor %}
 </nav>

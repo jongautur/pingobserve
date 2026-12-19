@@ -462,7 +462,6 @@
   "Settings": "Stillingar",
   "Settings for {name}": "Stillingar fyrir {name}",
   "Severity": "Alvarleiki",
-  "Share": "Deila",
   "Share link created. Copy it now: it can't be shown again.": "Deilihlekkur búinn til. Afritaðu hann núna: ekki er hægt að sýna hann aftur.",
   "Share link revoked.": "Deilihlekkur afturkallaður.",
   "Shared read-only link, valid until {time}": "Deilt til skoðunar, gildir til {time}",
@@ -622,5 +621,11 @@
   "Main": "Aðalvalmynd",
   "Menu": "Valmynd",
   "Operations": "Rekstur",
-  "System": "Kerfi"
+  "System": "Kerfi",
+  "All events": "Allir atburðir",
+  "Overview": "Yfirlit",
+  "Path & locations": "Leið og staðsetningar",
+  "Recent events": "Nýlegir atburðir",
+  "Sharing": "Deiling",
+  "Showing the latest {n}.": "Sýni nýjustu {n}."
 }

@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   into a menu on narrow screens. Admin pages no longer hide behind Settings.
 - **Light theme**, and a "System" choice that follows the device; pick it at the bottom of the sidebar.
   Public status pages follow the visitor's device.
+- **The monitor page has tabs:** Overview (graph, last round, recent events), Events, Path & locations
+  (MTR monitors and monitors measured from several places), Sharing and Settings. Tabs load without a full
+  page reload, each has its own address (`?tab=events`), and each only queries what it shows.
+  Delete and Plan maintenance moved to the Settings tab.
 - Show-once secrets (API tokens, probe settings, push URLs, share links) get a Copy button.
 - Wide tables scroll sideways on small screens instead of breaking the layout.
 
