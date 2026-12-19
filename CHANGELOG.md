@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased] – 0.5.0
 
+### Fixed
+- The version shown in the footer and reported by probes was still 0.3.0.
+
 ### Changed
 - **New layout:** a sidebar with the pages grouped into Monitoring, Operations and Administration, which folds
   into a menu on narrow screens. Admin pages no longer hide behind Settings, which is now called System.
@@ -20,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Wide tables scroll sideways on small screens instead of breaking the layout.
 
 ### Security
+- Dependencies updated to fix all open advisories: **Authlib 1.9.1** (two critical JWS signature-verification
+  bypasses, among others, affecting single sign-on), python-multipart 0.0.31 (denial of service and parameter
+  smuggling in form parsing), dnspython 2.9.2 (excessive CPU and memory use), Jinja2 3.1.6 and pytest 9.0.3.
 - Forms refuse cross-site submissions (checked with the browser's Sec-Fetch-Site and Origin headers),
   so another site can't make a logged-in user's browser change anything.
 
