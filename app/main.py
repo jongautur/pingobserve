@@ -48,7 +48,6 @@ from .web import (
     current_user,
     flash,
     local_time,
-    monitor_phase,
     render,
     safe_next,
     templates,
@@ -143,52 +142,21 @@ def change_theme(request: Request, name: str, next_url: str | None = Query(None,
 # --------------------------------------------------------------------------- #
 # Dashboard
 # --------------------------------------------------------------------------- #
-def _monitor_rows() -> list[dict]:
-    with db.conn() as c:
-        return c.execute("SELECT * FROM monitors ORDER BY name").fetchall()
-
-
-PHASE_ORDER = {"alert": 0, "unknown": 1, "ok": 2, "pending": 3, "paused": 4, "finished": 5}
-
-
-STATE_FILTERS = {"alert", "ok", "unknown", "paused", "pending", "finished", "muted", "maintenance"}
-
-
-def matches(r: dict, q: str, tag: str, state: str) -> bool:
-    if tag and tag not in r["tags"]:
-        return False
-    if state == "muted":
-        if not r["muted"]:
-            return False
-    elif state == "maintenance":
-        if not r["maintenance"]:
-            return False
-    elif state and r["phase"] != state:
-        return False
-    if q:
-        hay = " ".join([r["name"], display_target(r), r["notes"], *r["tags"]]).lower()
-        return all(word in hay for word in q.lower().split())
-    return True
+STATE_FILTERS = monitor_service.STATE_FILTERS
+matches = monitor_service.matches
 
 
 @app.get("/")
 def dashboard(request: Request, q: str = "", tag: str = "", state: str = "", user: dict = Depends(current_user)):
-    rows = _monitor_rows()
-    now = datetime.now(UTC)
-    with db.conn() as c:
-        windows = maintenance.load(c)
-    all_tags: dict[str, int] = {}
-    for r in rows:
-        r["phase"] = monitor_phase(r)
-        r["muted"] = bool(r["muted_until"] and r["muted_until"] > now)
-        w = maintenance.covering(windows, r, now)
-        r["maintenance"] = w["reason"] if w else None
-        for t in r["tags"]:
-            all_tags[t] = all_tags.get(t, 0) + 1
     state = state if state in STATE_FILTERS else ""
     tag = tag.strip().lower()
-    rows = [r for r in rows if matches(r, q.strip(), tag, state)]
-    rows.sort(key=lambda r: (PHASE_ORDER.get(r["phase"], 9), r["name"].lower()))
+    with db.conn() as c:
+        everything = monitor_service.listing(c)
+    all_tags: dict[str, int] = {}
+    for r in everything:
+        for t in r["tags"]:
+            all_tags[t] = all_tags.get(t, 0) + 1
+    rows = [r for r in everything if matches(r, q.strip(), tag, state)]
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["phase"]] = counts.get(r["phase"], 0) + 1
@@ -337,23 +305,14 @@ def monitor_detail(request: Request, mid: int, tab: str = "overview", user: dict
 @app.get("/monitors/{mid}/hops")
 def monitor_hops(request: Request, mid: int, t: str = "", probe: int = 1, user: dict = Depends(current_user)):
     """The traceroute of one round (the latest, or the one at or before ``t``), as an HTML fragment."""
-    _get_monitor(mid)
     at = datetime.fromisoformat(t) if t else datetime.now(UTC)
     if at.tzinfo is None:
         at = at.replace(tzinfo=UTC)
-    with db.conn() as c:
-        when = c.execute(
-            "SELECT max(time) AS t FROM hops WHERE monitor_id = %s AND probe_id = %s AND time <= %s",
-            (mid, probe, at),
-        ).fetchone()["t"]
-        hops = (
-            c.execute(
-                "SELECT * FROM hops WHERE monitor_id = %s AND probe_id = %s AND time = %s ORDER BY hop",
-                (mid, probe, when),
-            ).fetchall()
-            if when
-            else []
-        )
+    try:
+        with db.conn() as c:
+            when, hops = monitor_service.path(c, mid, probe, at)
+    except NotFound:
+        raise HTTPException(404, "Monitor not found") from None
     return templates.TemplateResponse(request, "_hops.html", {"request": request, "hops": hops, "when": when})
 
 

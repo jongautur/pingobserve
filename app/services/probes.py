@@ -8,7 +8,6 @@ can't be deleted. Secrets (the probe token, the pull secret) are returned once, 
 import secrets
 
 from .. import audit
-from .. import probes_admin as health  # the module, so either can be imported first
 from ..i18n import _
 from ..probes import valid_host
 from ..security import hash_token
@@ -19,6 +18,8 @@ EDITABLE = ("name", "description", "pull_url", "enabled")
 
 
 def parse_form(form) -> tuple[dict, list[str]]:
+    from .. import probes_admin as health  # here: that module imports this one
+
     d = {
         "name": (form.get("name") or "").strip(),
         "description": (form.get("description") or "").strip(),
@@ -42,6 +43,8 @@ def get(c, pid: int) -> dict:
 
 def public(p: dict) -> dict:
     """A probe for API output, without token hash or pull secret."""
+    from .. import probes_admin as health  # here: that module imports this one
+
     keys = ("id", "name", "kind", "description", "enabled", "last_seen", "version", "pull_url")
     return {k: p.get(k) for k in keys} | {"online": p["id"] == BUILT_IN or health.is_online(p)}
 
@@ -55,6 +58,8 @@ def _valid(form) -> dict:
 
 def create(c, actor: dict, form) -> tuple[dict, dict]:
     """Returns the probe and its secrets ``{"token", "pull_secret"}``, which can't be seen again."""
+    from .. import probes_admin as health  # here: that module imports this one
+
     d = _valid(form)
     with c.transaction():
         if c.execute("SELECT 1 FROM probes WHERE lower(name) = lower(%s)", (d["name"],)).fetchone():
@@ -100,6 +105,8 @@ def update(c, actor: dict, pid: int, form) -> tuple[dict, str | None]:
 
 def new_token(c, actor: dict, pid: int) -> tuple[dict, dict]:
     """A new token (and pull secret, for a pull probe); the old ones stop working."""
+    from .. import probes_admin as health  # here: that module imports this one
+
     if pid == BUILT_IN:
         raise Invalid(_("The built-in probe's token follows SECRET_KEY."))
     with c.transaction():

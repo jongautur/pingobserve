@@ -648,5 +648,6 @@
   "The built-in probe can't be deleted.": "Ekki er hægt að eyða innbyggðu mælistöðinni.",
   "The built-in probe's token follows SECRET_KEY.": "Tóki innbyggðu mælistöðvarinnar fylgir SECRET_KEY.",
   "This user logs in with single sign-on and has no password here.": "Þessi notandi skráir sig inn með einskráningu (SSO) og hefur ekkert lykilorð hér.",
-  "Unknown period: use window, 24h, 7d or live.": "Óþekkt tímabil: notaðu window, 24h, 7d eða live."
+  "Unknown period: use window, 24h, 7d or live.": "Óþekkt tímabil: notaðu window, 24h, 7d eða live.",
+  "Read and write tokens work with monitors, maintenance, incidents and share links; admin tokens can also manage status pages, probes, channels, users and read the audit log.": "Les- og skriftókar vinna með vaktanir, viðhald, atvik og deilihlekki; stjórnandatókar geta líka stýrt stöðusíðum, mælistöðvum, rásum og notendum og lesið breytingaskrána."
 }

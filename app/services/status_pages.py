@@ -9,7 +9,6 @@ page, so every entry needs its own public name.
 import re
 
 from .. import audit
-from .. import status as pages  # the module, so either can be imported first
 from ..i18n import N_, _
 from . import Invalid, NotFound
 
@@ -144,6 +143,8 @@ def update_page(c, actor: dict, pid: int, d: dict, entries: list[dict] | None) -
 
 
 def delete_page(c, actor: dict, pid: int) -> dict:
+    from .. import status as pages  # here: that module imports this one
+
     with c.transaction():
         page = get(c, pid)
         c.execute("DELETE FROM status_pages WHERE id = %s", (pid,))

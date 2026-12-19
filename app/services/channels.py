@@ -6,7 +6,6 @@ from urllib.parse import urlparse
 from psycopg.types.json import Jsonb
 
 from .. import audit, mailer
-from .. import channels as delivery  # the module, so either can be imported first
 from ..i18n import N_, _
 from ..mailer import parse_recipients
 from ..monitor_form import parse_tags
@@ -121,6 +120,8 @@ def delete(c, actor: dict, cid: int) -> dict:
 
 def send_test(c, actor: dict, cid: int) -> dict:
     """Send a test message through the channel now (not through the outbox), so a failure shows at once."""
+    from .. import channels as delivery  # here: that module imports this one
+
     ch = get(c, cid)
     subject = _("[Ping Observe] Test message")
     body = _("If you can read this, the channel '{name}' works.", name=ch["name"])

@@ -9,7 +9,7 @@ with ``services.as_form``.
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from .. import audit, push
+from .. import audit, maintenance, push
 from ..config import settings
 from ..i18n import _
 from ..mailer import parse_recipients
@@ -17,10 +17,13 @@ from ..monitor_form import DEFAULTS, FIELDS, parse_monitor_form, parse_tags
 from ..monitor_types import DEFAULT_ATTEMPTS
 from ..probes import display_target, parse_target
 from ..security import hash_token
+from ..web import monitor_phase
 from . import Invalid, NotFound, as_form
 
 # Changing any of these measures something else: the old state no longer says anything.
 TARGET_FIELDS = ("probe", "host", "port", "url", "dns_name", "dns_type", "dns_server")
+PHASE_ORDER = {"alert": 0, "unknown": 1, "ok": 2, "pending": 3, "paused": 4, "finished": 5}
+STATE_FILTERS = ("alert", "ok", "unknown", "paused", "pending", "finished", "muted", "maintenance")
 BULK_ACTIONS = ("pause", "resume", "delete", "add_tag", "remove_tag", "mute", "unmute")
 
 
@@ -29,6 +32,40 @@ def get(c, mid: int) -> dict:
     if m is None:
         raise NotFound(_("No such monitor."))
     return m
+
+
+def listing(c, now: datetime | None = None) -> list[dict]:
+    """Every monitor as the monitor list shows it, worst first: each gets ``phase`` (alert, unknown,
+    ok, pending, paused, finished), ``muted`` and ``maintenance`` (the reason, if a window covers it now)."""
+    now = now or datetime.now(UTC)
+    rows = c.execute("SELECT * FROM monitors ORDER BY name").fetchall()
+    windows = maintenance.load(c)
+    for r in rows:
+        r["phase"] = monitor_phase(r)
+        r["muted"] = bool(r["muted_until"] and r["muted_until"] > now)
+        w = maintenance.covering(windows, r, now)
+        r["maintenance"] = w["reason"] if w else None
+    rows.sort(key=lambda r: (PHASE_ORDER.get(r["phase"], 9), r["name"].lower()))
+    return rows
+
+
+def matches(r: dict, q: str, tag: str, state: str) -> bool:
+    """The monitor list's filters, on a row from ``listing``. ``q``: every word in the name, target,
+    notes or tags."""
+    if tag and tag not in r["tags"]:
+        return False
+    if state == "muted":
+        if not r["muted"]:
+            return False
+    elif state == "maintenance":
+        if not r["maintenance"]:
+            return False
+    elif state and r["phase"] != state:
+        return False
+    if q:
+        hay = " ".join([r["name"], display_target(r), r["notes"] or "", *r["tags"]]).lower()
+        return all(word in hay for word in q.lower().split())
+    return True
 
 
 def channel_ids(c, mid: int) -> list[int]:
@@ -275,3 +312,18 @@ def quick_watch(
         m = get(c, mid)
         audit.record(c, actor, "create", "monitor", mid, m["name"], {"quick_watch_hours": hours})
         return m
+
+
+def path(c, mid: int, probe_id: int, at: datetime | None = None) -> tuple[datetime | None, list[dict]]:
+    """The traceroute (MTR) of one round from one probe: the latest, or the one at or before ``at``."""
+    get(c, mid)
+    at = at or datetime.now(UTC)
+    when = c.execute(
+        "SELECT max(time) AS t FROM hops WHERE monitor_id = %s AND probe_id = %s AND time <= %s", (mid, probe_id, at)
+    ).fetchone()["t"]
+    if not when:
+        return None, []
+    hops = c.execute(
+        "SELECT * FROM hops WHERE monitor_id = %s AND probe_id = %s AND time = %s ORDER BY hop", (mid, probe_id, when)
+    ).fetchall()
+    return when, hops

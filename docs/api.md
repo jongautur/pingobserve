@@ -4,8 +4,10 @@
 
 Admins make API tokens in **Settings → API tokens**. A token is shown once. Scopes:
 
-- **read**: list and read monitors, graphs, events and probes, and scrape `/metrics`.
-- **write**: also create, change, mute and delete monitors.
+- **read**: list and read everything below except the admin areas, and scrape `/metrics`.
+- **write**: also change monitors, maintenance, incidents and share links, and start quick watches.
+- **admin**: also status pages, probes, channels, users and the audit log. An admin token acts as
+  admin only while the person who made it is an admin; otherwise it can write.
 
 Send it as `Authorization: Bearer pa_…`. Changes made with a token show in the audit log as
 `<user> (token <name>)`.
@@ -13,19 +15,126 @@ Send it as `Authorization: Bearer pa_…`. Changes made with a token show in the
 ## API
 
 The API lives at `/api/v1`. Its OpenAPI description is at `/api/v1/openapi.json`, and you can try it
-in the browser at `/api/v1/docs`.
+in the browser at `/api/v1/docs`. It is built on the same functions as the web interface, so it can
+do what the pages can and checks input the same way.
 
-| | |
-|---|---|
-| `GET /api/v1/monitors?tag=&state=` | list monitors |
-| `POST /api/v1/monitors` | create a monitor (same fields and checks as the web form) |
-| `GET /api/v1/monitors/{id}` | one monitor |
-| `PATCH /api/v1/monitors/{id}` | change fields; omitted fields keep their value |
-| `DELETE /api/v1/monitors/{id}` | delete it and its measurements |
-| `POST /api/v1/monitors/{id}/mute` | `{"minutes": 60}`; 0 unmutes |
-| `GET /api/v1/monitors/{id}/series?range=24h&probe=` | graph data: median, percentiles, loss |
-| `GET /api/v1/monitors/{id}/events` | alerts, recoveries, summaries |
-| `GET /api/v1/probes` | probes and when they were last seen |
+- **Lists** take `limit` (default 200, at most 1000) and `offset`, and give the total number of
+  matching items in the `X-Total-Count` header.
+- **Changes** with `PATCH` change only the fields given.
+- **Secrets** (push URLs, share links, probe tokens, temporary passwords) are in the response that
+  makes them, once. Channel signing secrets are never returned.
+- **Refusals** have the status that fits (`401` no token, `403` scope, `404` unknown, `422` invalid
+  input) and the body `{"detail": "…", "errors": ["…", …]}`, one readable message per problem.
+
+<!-- endpoints:start -->
+
+### Monitors
+
+Monitors, their measurements, events and MTR paths; quick watches.
+
+| | | scope |
+|---|---|---|
+| `GET /monitors` | List monitors | read |
+| `POST /monitors` | Create a monitor | write |
+| `GET /monitors/{mid}` | Get a monitor | read |
+| `PATCH /monitors/{mid}` | Change a monitor | write |
+| `DELETE /monitors/{mid}` | Delete a monitor and its data | write |
+| `POST /monitors/{mid}/pause` | Pause a monitor | write |
+| `POST /monitors/{mid}/resume` | Resume a paused monitor | write |
+| `POST /monitors/{mid}/mute` | Mute notifications for a while (0 = unmute) | write |
+| `POST /monitors/{mid}/ack` | Acknowledge the current alert | write |
+| `POST /monitors/{mid}/push-url` | Make a new push URL | write |
+| `POST /monitors/bulk` | Apply one action to several monitors | write |
+| `GET /monitors/{mid}/series` | Measurements for a graph | read |
+| `GET /monitors/{mid}/events` | Alerts, recoveries and summaries of one monitor | read |
+| `GET /monitors/{mid}/path` | MTR path (hops) of one round | read |
+| `GET /events` | Recent events of all monitors | read |
+| `POST /quick-watch` | Watch a target for a while and email a summary | write |
+
+### Maintenance
+
+Planned work: no alerts, uptime not counted.
+
+| | | scope |
+|---|---|---|
+| `GET /maintenance` | List maintenance windows | read |
+| `POST /maintenance` | Plan maintenance | write |
+| `GET /maintenance/{wid}` | Get a maintenance window | read |
+| `PATCH /maintenance/{wid}` | Change a maintenance window | write |
+| `POST /maintenance/{wid}/end` | End maintenance now | write |
+| `DELETE /maintenance/{wid}` | Delete a maintenance window | write |
+
+### Status pages
+
+Public status pages and their incidents.
+
+| | | scope |
+|---|---|---|
+| `GET /status-pages` | List status pages | read |
+| `POST /status-pages` | Create a status page (admin) | admin |
+| `GET /status-pages/{pid}` | Get a status page and its rows | read |
+| `PATCH /status-pages/{pid}` | Change a status page (admin) | admin |
+| `DELETE /status-pages/{pid}` | Delete a status page (admin) | admin |
+| `GET /status-pages/{pid}/incidents` | Incidents, newest first | read |
+| `POST /status-pages/{pid}/incidents` | Post an incident | write |
+| `POST /status-pages/{pid}/incidents/{iid}/updates` | Post an incident update | write |
+
+### Share links
+
+Read-only links to one monitor's graph.
+
+| | | scope |
+|---|---|---|
+| `GET /monitors/{mid}/share-links` | Share links that still work | read |
+| `POST /monitors/{mid}/share-links` | Make a share link | write |
+| `DELETE /monitors/{mid}/share-links/{lid}` | Revoke a share link | write |
+
+### Probes
+
+Measuring locations. Changes need an admin token.
+
+| | | scope |
+|---|---|---|
+| `GET /probes` | List probes | read |
+| `POST /probes` | Add a remote probe (admin) | admin |
+| `PATCH /probes/{pid}` | Change a probe (admin) | admin |
+| `POST /probes/{pid}/token` | Make a new probe token (admin) | admin |
+| `DELETE /probes/{pid}` | Delete a probe (admin) | admin |
+
+### Channels
+
+Notification channels (admin).
+
+| | | scope |
+|---|---|---|
+| `GET /channels` | List channels (admin) | admin |
+| `POST /channels` | Create a channel (admin) | admin |
+| `GET /channels/{cid}` | Get a channel (admin) | admin |
+| `PATCH /channels/{cid}` | Change a channel (admin) | admin |
+| `DELETE /channels/{cid}` | Delete a channel (admin) | admin |
+| `POST /channels/{cid}/test` | Send a test message now (admin) | admin |
+
+### Users
+
+User accounts (admin).
+
+| | | scope |
+|---|---|---|
+| `GET /users` | List users (admin) | admin |
+| `POST /users` | Create a local user (admin) | admin |
+| `PATCH /users/{uid}` | Grant or revoke admin, disable or enable (admin) | admin |
+| `POST /users/{uid}/reset-password` | New temporary password (admin) | admin |
+| `DELETE /users/{uid}` | Delete a user (admin) | admin |
+
+### Audit
+
+Who changed what (admin).
+
+| | | scope |
+|---|---|---|
+| `GET /audit` | The audit log (admin) | admin |
+
+<!-- endpoints:end -->
 
 ```bash
 TOKEN=pa_…
@@ -36,8 +145,6 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   -d '{"name": "Core router", "probe": "ping", "host": "192.0.2.1", "pings": 20, "interval_s": 60,
        "loss_threshold": 10, "consecutive": 3, "tags": ["core"], "notify_emails": "noc@example.com"}'
 ```
-
-Refusals have the status that fits (`404` unknown, `422` invalid input) and the body `{"detail": "…", "errors": ["…", …]}`, one readable message per problem.
 
 ## Prometheus
 

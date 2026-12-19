@@ -4,7 +4,6 @@
 from datetime import UTC, datetime, timedelta
 
 from .. import audit
-from .. import maintenance as timing  # the module, so either can be imported first
 from ..i18n import N_, _
 from ..monitor_form import parse_local_dt, parse_tags
 from . import Invalid, NotFound, as_form
@@ -14,6 +13,8 @@ REPEATS = {"none": N_("once"), "daily": N_("every day"), "weekly": N_("every wee
 
 def parse_form(form) -> tuple[dict, list[str]]:
     """``scope`` is all, tags or monitors; times are local (APP_TIMEZONE) or ISO 8601 with an offset."""
+    from .. import maintenance as timing  # here: that module imports this one
+
     errors = []
     d = {
         "reason": (form.get("reason") or "").strip(),

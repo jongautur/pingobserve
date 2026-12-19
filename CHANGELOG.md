@@ -3,6 +3,27 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased (0.6)
+
+### Added
+- **The JSON API covers what the web interface does**: acknowledge, pause and resume, bulk actions, new push
+  URLs, MTR paths, recent events of all monitors, quick watches, share links, maintenance windows, status pages
+  and incidents, and for admin tokens probes, channels, users and the audit log. Lists take `limit` and
+  `offset` and return the total in `X-Total-Count`; the monitor list has the same filters as the web page
+  (`tag`, `state`, `q`). See docs/api.md, whose endpoint list is now generated from the OpenAPI description.
+- **Admin scope for API tokens**, for channels, probes, users, status pages and the audit log. An admin token
+  acts as admin only while the person who made it is an admin.
+
+### Changed
+- **One set of rules for web and API** (`app/services/`). Through the API, creating and changing a monitor now
+  saves its channels and returns a push monitor's URL, changing its target resets its state, and deleting it
+  also removes its MTR hops, as the web form always did.
+- API errors have one shape: `{"detail": "…", "errors": ["…"]}`, also for malformed requests and scope errors.
+- The audit log records quick watches, new push URLs, and what changed in maintenance windows, channels and
+  probes (never a channel's webhook secret).
+- Renaming a probe to a name another probe has is refused; resetting the password of a single sign-on user
+  says why it can't be done; a new user's email must contain @.
+
 ## 0.5.2 – 2026-12-19
 
 ### Added
