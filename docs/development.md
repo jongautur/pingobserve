@@ -14,6 +14,15 @@ ruff check . && ruff format --check .
 python scripts/i18n.py check
 ```
 
+Browser tests (`tests/browser`) drive Chromium through the main flows: the monitor form, tabs, bulk
+actions, the status page editor, themes and the small-screen menu. They are skipped unless Playwright
+is installed:
+
+```sh
+pip install -r requirements-browser.txt && playwright install chromium
+TEST_DATABASE_URL=… pytest -q tests/browser
+```
+
 ## The web interface
 
 Pages are rendered on the server with Jinja templates; htmx swaps parts of a page (the monitor list

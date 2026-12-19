@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Monitor types are described once in `app/monitor_types.py`; the form, defaults and validation read from it,
   and each type's own settings live in `templates/monitor/types/<name>.html`.
 - New [development guide](docs/development.md).
+- Browser tests (Playwright, `tests/browser`) of the main flows run in CI; images are only published when they pass.
 
 ## 0.4.0
 

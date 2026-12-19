@@ -50,10 +50,34 @@ jobs:
           cp deploy/env.example deploy/.env
           PINGOBSERVE_TAG=ci POSTGRES_PASSWORD=ci docker compose -f deploy/compose.yaml config -q
 
+  # The main flows in a real browser (tests/browser): htmx swaps, app.js behaviour, layout.
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      timescaledb:
+        image: timescale/timescaledb:latest-pg17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt -r requirements-dev.txt -r requirements-browser.txt
+      - run: playwright install --with-deps chromium
+      - name: Browser tests
+        run: pytest -q tests/browser
+
   # Builds the image on every run; on main it is published to GHCR as :<commit-sha> and :latest.
   # Production hosts pull it themselves (see deploy/README.md).
   image:
-    needs: [test]
+    needs: [test, browser]
     runs-on: ubuntu-latest
     permissions:
       contents: read
