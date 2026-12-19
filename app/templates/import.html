@@ -1,13 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Import monitors") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{{ _("Import monitors") }}</h1>
-    <p class="muted">{{ _("Paste CSV or a SmokePing Targets file, or upload one. You'll see what will be created before anything is.") }}</p>
-  </div>
+{% call ui.page_header(_("Import monitors"), _("Paste CSV or a SmokePing Targets file, or upload one. You'll see what will be created before anything is.")) %}
   <a class="btn" href="/">{{ _("Cancel") }}</a>
-</div>
+{% endcall %}
 
 <form method="post" enctype="multipart/form-data" class="card form-grid wide">
   <fieldset>

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SmokePing-style graph: grey "smoke" bands for the RTT spread, a median line,
 // and packet loss as red bars on a 0–100% right-hand axis.
+// Mounts on every #chart element, including ones htmx swaps in later (monitor tabs).
 (function () {
-  const el = document.getElementById('chart');
-  if (!el) return;
+function mount(el) {
+  if (el.dataset.mounted) return;
+  el.dataset.mounted = '1';
   const mid = el.dataset.monitor;
   const seriesUrl = el.dataset.seriesUrl || `/api/monitors/${mid}/series`;
   const statsEl = document.getElementById('stats');
@@ -170,7 +172,19 @@
     document.querySelectorAll('#probes button').forEach(x => x.classList.toggle('on', x === b));
     load();
   }));
-  window.addEventListener('resize', () => plot && plot.setSize({ width: el.clientWidth, height: 340 }));
+  const onResize = () => plot && el.isConnected && plot.setSize({ width: el.clientWidth, height: 340 });
+  window.addEventListener('resize', onResize);
   select(range);
-  setInterval(load, 30000);
+  const timer = setInterval(() => {
+    if (!el.isConnected) { clearInterval(timer); window.removeEventListener('resize', onResize); return; }
+    load();
+  }, 30000);
+}
+
+const mountAll = (root) => {
+  if (root.id === 'chart') mount(root);
+  if (root.querySelectorAll) root.querySelectorAll('#chart').forEach(mount);
+};
+mountAll(document);
+document.addEventListener('htmx:load', (e) => mountAll(e.target));
 })();

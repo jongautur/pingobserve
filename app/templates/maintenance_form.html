@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Plan maintenance") if is_new else w.reason }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ _("Plan maintenance") if is_new else _("Edit maintenance") }}</h1>
+{% call ui.page_header(_("Plan maintenance") if is_new else _("Edit maintenance")) %}
   <a class="btn" href="/maintenance">{{ _("Cancel") }}</a>
-</div>
+{% endcall %}
 <form method="post" class="card form-grid">
   <fieldset>
     <legend>{{ _("What and when") }}</legend>
@@ -19,7 +19,7 @@
           {% for k, label in repeats.items() %}<option value="{{ k }}" {{ 'selected' if w.repeat == k }}>{{ _(label) }}</option>{% endfor %}
         </select>
       </label>
-      <label id="until">{{ _("Repeat until (optional)") }} <input type="datetime-local" name="repeat_until" value="{{ w.repeat_until|local_input }}"></label>
+      <label id="until" data-show-when="repeat!=none" data-show-keep>{{ _("Repeat until (optional)") }} <input type="datetime-local" name="repeat_until" value="{{ w.repeat_until|local_input }}"></label>
     </div>
     <p class="hint">{{ _("Times are in {tz}. A repeating window keeps its local time across daylight-saving changes.", tz=settings.timezone.key) }}</p>
   </fieldset>
@@ -30,22 +30,11 @@
       <label class="radio"><input type="radio" name="scope" value="tags" {{ 'checked' if w.scope == 'tags' }}> {{ _("Monitors with a tag") }}</label>
       <label class="radio"><input type="radio" name="scope" value="monitors" {{ 'checked' if w.scope == 'monitors' }}> {{ _("Picked monitors") }}</label>
     </div>
-    <label data-scope="tags">{{ _("Tags") }} <input name="tags" value="{{ w.tags|join(', ') }}" placeholder="pop:rvk, core"></label>
-    <div class="checks" data-scope="monitors">
+    <label data-show-when="scope=tags" data-show-keep>{{ _("Tags") }} <input name="tags" value="{{ w.tags|join(', ') }}" placeholder="pop:rvk, core"></label>
+    <div class="checks" data-show-when="scope=monitors" data-show-keep>
       {% for m in monitors %}<label class="check"><input type="checkbox" name="monitor_ids" value="{{ m.id }}" {{ 'checked' if m.id in w.monitor_ids }}> {{ m.name }}</label>{% endfor %}
     </div>
   </fieldset>
   <div class="form-actions"><button class="btn primary">{{ _("Plan maintenance") if is_new else _("Save changes") }}</button></div>
 </form>
-{% endblock %}
-{% block scripts %}
-<script>
-  function sync() {
-    const scope = document.querySelector('input[name=scope]:checked').value;
-    document.querySelectorAll('[data-scope]').forEach(el => { el.style.display = el.dataset.scope === scope ? '' : 'none'; });
-    document.getElementById('until').style.display = document.getElementById('repeat').value === 'none' ? 'none' : '';
-  }
-  document.querySelectorAll('input[name=scope], #repeat').forEach(el => el.addEventListener('change', sync));
-  sync();
-</script>
 {% endblock %}

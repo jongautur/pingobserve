@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Elements: reset, type, form controls, buttons. */
+* { box-sizing: border-box; }
+html { font-family: var(--font); font-size: 14px; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+a { color: var(--info); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
+code, .mono { font-family: var(--mono); font-size: .92em; }
+[hidden] { display: none !important; }
+
+.muted { color: var(--muted); }
+.bad { color: var(--bad); font-weight: 600; }
+.right { text-align: right; }
+.nowrap { white-space: nowrap; }
+.small { font-size: .82rem; }
+.grow { flex: 1; min-width: 200px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* form controls */
+label { display: flex; flex-direction: column; gap: .35rem; color: var(--muted); font-size: .9rem; }
+input, select, textarea {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: .55rem .7rem;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+input[type=search] { min-width: 220px; }
+label.check, label.radio { flex-direction: row; align-items: center; gap: .5rem; color: var(--text); }
+label.check input, label.radio input { width: auto; }
+fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1rem 1.1rem; margin: 0; display: flex; flex-direction: column; gap: .9rem; }
+legend { padding: 0 .4rem; color: var(--text); font-weight: 600; }
+.hint { margin: 0; color: var(--muted); font-size: .85rem; }
+input.copy { width: 100%; }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: .5rem .9rem; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { border-color: var(--border-strong); text-decoration: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.danger { color: var(--bad-text); }
+.btn.danger:hover { border-color: var(--bad); }
+.btn.small { padding: .25rem .6rem; font-size: .85rem; }
+.btn.block { width: 100%; }
+button.link { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 0; }
+button.link:hover { color: var(--text); }

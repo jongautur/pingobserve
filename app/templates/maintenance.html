@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Maintenance") }} · Ping Observe{% endblock %}
 {% macro scope(w) -%}
   {% if w.all_monitors %}{{ _("all monitors") }}
@@ -10,13 +11,9 @@
   {% if w.repeat != 'none' %}<span class="muted">· {{ _(repeats[w.repeat]) }}{% if w.repeat_until %} {{ _("until {date}", date=w.repeat_until|dt('%Y-%m-%d')) }}{% endif %}</span>{% endif %}
 {%- endmacro %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{{ _("Maintenance") }}</h1>
-    <p class="muted">{{ _("During maintenance, rounds are still measured and graphed, but no notifications are sent and uptime doesn't count them.") }}</p>
-  </div>
+{% call ui.page_header(_("Maintenance"), _("During maintenance, rounds are still measured and graphed, but no notifications are sent and uptime doesn't count them.")) %}
   <a class="btn primary" href="/maintenance/new">+ {{ _("Plan maintenance") }}</a>
-</div>
+{% endcall %}
 
 {% if upcoming %}
 <table class="table">
@@ -29,15 +26,15 @@
       <td>{{ when(w) }}</td>
       <td>{{ scope(w) }}</td>
       <td class="right nowrap">
-        {% if w.active or w.repeat != 'none' %}<form method="post" action="/maintenance/{{ w.id }}/end"><button class="btn small">{{ _("End now") if w.active else _("Stop repeating") }}</button></form>{% endif %}
-        <form method="post" action="/maintenance/{{ w.id }}/delete" data-confirm="{{ _('Delete this maintenance?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>
+        {% if w.active or w.repeat != 'none' %}{{ ui.post_button('/maintenance/' ~ (w.id) ~ '/end', (_("End now") if w.active else _("Stop repeating"))) }}{% endif %}
+        {{ ui.post_button('/maintenance/' ~ (w.id) ~ '/delete', (_("Delete")), confirm=(_('Delete this maintenance?')), class='small danger') }}
       </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ _("Nothing planned.") }}</p></div>
+{{ ui.empty(_("Nothing planned."), "/maintenance/new", "+ " ~ _("Plan maintenance")) }}
 {% endif %}
 
 {% if past %}
@@ -51,4 +48,3 @@
 </table>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

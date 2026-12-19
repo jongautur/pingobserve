@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared web helpers: templates, current-user dependency, flash messages."""
 
+import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,9 +10,18 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, db
 from .config import settings
-from .i18n import LANGUAGES, _, get_language
+from .i18n import LANGUAGES, N_, _, get_language
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+def _asset_version() -> str:
+    """Short hash of the static files, so browsers fetch them again after any change."""
+    h = hashlib.sha256()
+    static = Path(__file__).parent / "static"
+    for f in sorted(static.glob("*.js")) + sorted(static.glob("css/*.css")):
+        h.update(f.read_bytes())
+    return h.hexdigest()[:10]
 
 
 class LoginRequired(Exception):
@@ -117,10 +127,21 @@ def monitor_phase(m: dict) -> str:
     return m["state"]
 
 
+THEMES = {"dark": N_("Dark"), "light": N_("Light"), "auto": N_("System")}
+
+
+def current_theme(request: Request) -> str:
+    theme = request.cookies.get("theme")
+    return theme if theme in THEMES else "dark"
+
+
 templates.env.globals.update(
     phase=monitor_phase,
+    themes=THEMES,
+    current_theme=current_theme,
     _=_,
     languages=LANGUAGES,
     current_language=get_language,
     version=__version__,
+    asset_version=_asset_version(),
 )

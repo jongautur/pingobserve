@@ -6,6 +6,7 @@ Skipped unless TEST_DATABASE_URL points at a server where the user may create da
     TEST_DATABASE_URL=postgresql://postgres:po@127.0.0.1:55432/postgres pytest
 """
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import psycopg
@@ -97,7 +98,12 @@ def test_rollups_match_raw(ready_db, monkeypatch):
                 rows,
             )
         for view in ("measurements_5m", "measurements_1h", "measurements_1d"):
-            c.execute("CALL refresh_continuous_aggregate(%s, NULL, NULL)", (view,))
+            for _ in range(100):
+                try:
+                    c.execute("CALL refresh_continuous_aggregate(%s, NULL, NULL)", (view,))
+                    break
+                except psycopg.errors.LockNotAvailable:  # TimescaleDB's own job is refreshing: wait for it
+                    time.sleep(0.1)
 
         end = start + timedelta(days=2) - timedelta(seconds=1)
         results = {}

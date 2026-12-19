@@ -1,0 +1,25 @@
+{#- Settings of the HTTP monitor type; shown only while that type is picked (see monitor_types.py). -#}
+  <fieldset>
+    <legend>HTTP</legend>
+    <div class="row3">
+      <label>{{ _("Method") }}
+        <select name="http_method">
+          {% for meth in ['GET', 'HEAD'] %}<option {{ 'selected' if m.http_method == meth }}>{{ meth }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ _("Expected status") }} <input name="expected_status" value="{{ m.expected_status }}" class="mono" placeholder="200-399"></label>
+      <label>{{ _("Body must contain") }} <input name="http_keyword" value="{{ m.http_keyword }}" placeholder="{{ _('optional') }}"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="verify_tls" {{ 'checked' if m.verify_tls }}> {{ _("Verify TLS certificate") }}</label>
+    <p class="hint">{{ _("Each attempt opens a new connection, so the time includes connecting, the TLS handshake and the full response. Redirects are not followed.") }}</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>{{ _("JSON check (optional)") }}</legend>
+    <div class="row2">
+      <label>{{ _("Field") }} <input name="http_json_path" value="{{ m.http_json_path or '' }}" class="mono" placeholder="status / checks.db.ok / items.0.state"></label>
+      <label>{{ _("Must equal") }} <input name="http_json_value" value="{{ m.http_json_value or '' }}" class="mono" placeholder="ok / true"></label>
+    </div>
+    <p class="hint">{{ _("The response must be JSON with this field; leave the value empty to only require that the field exists.") }}</p>
+  </fieldset>
+

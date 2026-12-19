@@ -133,6 +133,7 @@ See [SECURITY.md](SECURITY.md) for more.
 - [Backup and restore](docs/backup-restore.md)
 - [Upgrading](docs/upgrading.md), including 0.3 → 0.4
 - [Deploying with automatic updates](deploy/README.md)
+- [Development](docs/development.md): running the tests, how the web interface is built, adding a monitor type
 
 ## Roadmap
 

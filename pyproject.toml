@@ -1,6 +1,6 @@
 [project]
 name = "pingobserve"
-version = "0.3.0"
+version = "0.5.0"
 description = "SmokePing-style latency and packet-loss monitoring with a web UI"
 readme = "README.md"
 license = "AGPL-3.0-or-later"

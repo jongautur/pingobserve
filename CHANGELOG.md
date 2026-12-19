@@ -3,7 +3,42 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] – 0.4.0
+## [Unreleased] – 0.5.0
+
+### Fixed
+- The version shown in the footer and reported by probes was still 0.3.0.
+
+### Changed
+- **New layout:** a sidebar with the pages grouped into Monitoring, Operations and Administration, which folds
+  into a menu on narrow screens. Admin pages no longer hide behind Settings, which is now called System.
+  Every page uses the same header, empty states point to the next step, and buttons the sidebar makes
+  redundant are gone.
+- **Light theme**, and a "System" choice that follows the device; pick it at the bottom of the sidebar.
+  Public status pages follow the visitor's device.
+- **The monitor page has tabs:** Overview (graph, last round, recent events), Events, Path & locations
+  (MTR monitors and monitors measured from several places), Sharing and Settings. Tabs load without a full
+  page reload, each has its own address (`?tab=events`), and each only queries what it shows.
+  Delete and Plan maintenance moved to the Settings tab.
+- Show-once secrets (API tokens, probe settings, push URLs, share links) get a Copy button.
+- Wide tables scroll sideways on small screens instead of breaking the layout.
+
+### Security
+- Dependencies updated to fix all open advisories: **Authlib 1.9.1** (two critical JWS signature-verification
+  bypasses, among others, affecting single sign-on), python-multipart 0.0.31 (denial of service and parameter
+  smuggling in form parsing), dnspython 2.9.2 (excessive CPU and memory use), Jinja2 3.1.6 and pytest 9.0.3.
+- Forms refuse cross-site submissions (checked with the browser's Sec-Fetch-Site and Origin headers),
+  so another site can't make a logged-in user's browser change anything.
+
+### Internal
+- CSS is split into layers (tokens, base, layout, components, pages) with every colour a variable.
+- One `static/app.js` drives page behaviour through `data-` attributes; templates have no inline scripts.
+- Jinja component macros in `templates/_ui.html`. Static files are cache-busted by content hash.
+- Monitor types are described once in `app/monitor_types.py`; the form, defaults and validation read from it,
+  and each type's own settings live in `templates/monitor/types/<name>.html`.
+- New [development guide](docs/development.md).
+- Browser tests (Playwright, `tests/browser`) of the main flows run in CI; images are only published when they pass.
+
+## 0.4.0
 
 ### Breaking
 - **The `worker` service is replaced by `core` and `probe`** (`python -m app core` / `python -m app probe`).

@@ -1,13 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ _("Status pages") }} · Ping Observe{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{{ _("Status pages") }}</h1>
-    <p class="muted">{{ _("Pages for customers or colleagues showing whether services are up, with uptime and incidents. Targets are never shown.") }}</p>
-  </div>
+{% call ui.page_header(_("Status pages"), _("Pages for customers or colleagues showing whether services are up, with uptime and incidents. Targets are never shown.")) %}
   {% if user.is_admin %}<a class="btn primary" href="/status-pages/new">+ {{ _("New status page") }}</a>{% endif %}
-</div>
+{% endcall %}
 {% if pages %}
 <table class="table">
   <thead><tr><th>{{ _("Title") }}</th><th>{{ _("Address") }}</th><th>{{ _("Rows") }}</th><th>{{ _("Incidents") }}</th><th></th></tr></thead>
@@ -18,13 +15,12 @@
       <td class="mono"><a href="/status/{{ p.slug }}" target="_blank" rel="noopener">/status/{{ p.slug }}</a></td>
       <td>{{ p.entries }}</td>
       <td>{% if p.open_incidents %}<span class="badge b-alert">{{ _("{n} open", n=p.open_incidents) }}</span>{% else %}–{% endif %}</td>
-      <td class="right">{% if user.is_admin %}<form method="post" action="/status-pages/{{ p.id }}/delete" data-confirm="{{ _('Delete this status page and its incidents?') }}"><button class="btn small danger">{{ _("Delete") }}</button></form>{% endif %}</td>
+      <td class="right">{% if user.is_admin %}{{ ui.post_button('/status-pages/' ~ (p.id) ~ '/delete', (_("Delete")), confirm=(_('Delete this status page and its incidents?')), class='small danger') }}{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ _("No status pages yet.") }}</p></div>
+{{ ui.empty(_("No status pages yet."), "/status-pages/new" if user.is_admin else None, "+ " ~ _("New status page")) }}
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/confirm.js"></script>{% endblock %}

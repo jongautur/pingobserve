@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 {% block title %}{{ m.name }} · Ping Observe{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css">{% endblock %}
 {% block content %}
 {% set p = phase(m) %}
 {% set phase_labels = {'alert': _('alert'), 'ok': _('ok'), 'unknown': _('unknown'), 'pending': _('pending'), 'paused': _('paused'), 'finished': _('finished')} %}
-{% set event_labels = {'alert': _('alert'), 'recovery': _('recovery'), 'summary': _('summary'), 'info': _('info')} %}
 <div class="page-head">
   <div>
     <h1>{{ m.name }} <span class="badge b-{{ p }}">{{ phase_labels.get(p, p) }}</span></h1>
@@ -19,7 +19,7 @@
         {% if m.acked_at %}
           <span class="pill">✓ {{ _("Acknowledged by {user} {ago}", user=acked_by or '?', ago=m.acked_at|ago) }}</span>
         {% else %}
-          <form method="post" action="/monitors/{{ m.id }}/ack"><button class="btn small">✓ {{ _("Acknowledge") }}</button></form>
+          {{ ui.post_button('/monitors/' ~ (m.id) ~ '/ack', '✓ ' ~ (_("Acknowledge"))) }}
         {% endif %}
       {% endif %}
       {% if muted %}
@@ -40,186 +40,14 @@
   </div>
   <div class="actions">
     <a class="btn" href="/monitors/{{ m.id }}/edit">{{ _("Edit") }}</a>
-    <a class="btn" href="/maintenance/new?monitor={{ m.id }}">{{ _("Plan maintenance") }}</a>
-    <form method="post" action="/monitors/{{ m.id }}/toggle"><button class="btn">{{ _("Pause") if m.enabled else _("Resume") }}</button></form>
-    <form method="post" action="/monitors/{{ m.id }}/delete" data-confirm="{{ _('Delete this monitor and all its data?') }}"><button class="btn danger">{{ _("Delete") }}</button></form>
+    {{ ui.post_button('/monitors/' ~ (m.id) ~ '/toggle', (_("Pause") if m.enabled else _("Resume")), class='') }}
   </div>
 </div>
 
-<div class="card">
-  <div class="chart-head">
-    <div class="seg" id="ranges">
-      {% if m.mode == 'scheduled' %}<button data-range="window">{{ _("Window") }}</button>{% endif %}
-      {% for r in ['1h','3h','12h','24h','7d','30d','1y'] %}<button data-range="{{ r }}">{{ r }}</button>{% endfor %}
-    </div>
-    {% if locations|length > 1 %}
-    <div class="seg" id="probes" aria-label="{{ _('Location') }}">
-      {% for l in locations %}<button data-probe="{{ l.id }}" class="{{ 'on' if loop.first }}">{{ l.name }}</button>{% endfor %}
-      <button data-probe="all" title="{{ _('Median from every location in one graph') }}">{{ _("Compare") }}</button>
-    </div>
-    {% endif %}
-    <div class="legend-note">
-      <span class="sw sw-med"></span> {{ _("median") }}
-      <span class="sw sw-smoke"></span> {{ _("spread (min–max, 10–90%, 25–75%)") }}
-      <span class="sw sw-loss"></span> {{ _("loss %") }}
-      <span class="sw sw-maint"></span> {{ _("maintenance") }}
-    </div>
-  </div>
-  <div id="chart" data-monitor="{{ m.id }}" data-range="{{ default_range }}"
-       data-i18n='{{ {"rounds": _("Rounds"), "avg_median": _("Avg median"), "best": _("Best"), "worst": _("Worst"), "avg_loss": _("Avg loss"), "rounds_with_loss": _("Rounds with loss"), "uptime": _("Uptime"), "median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>
-  <div class="stats" id="stats"></div>
-</div>
-
-{% if new_push_url or m.probe == 'push' %}
-<div class="card">
-  <h2>{{ _("Push URL") }}</h2>
-  {% if new_push_url %}
-    <div class="flash flash-success">
-      <p>{{ _("Copy it now, it can't be shown again:") }}</p>
-      <input class="mono copy" readonly value="{{ new_push_url }}" onclick="this.select()">
-    </div>
-  {% endif %}
-  <p class="muted">{{ _("Call this URL (GET or POST) each time the job has run, at least every {interval} seconds. Add ?status=down&msg=… to report a failure, and &ping=… for a time in ms to graph.", interval=m.interval_s) }}</p>
-  <pre class="mono small">curl -fsS -m 10 --retry 3 "{{ new_push_url or (settings.base_url ~ '/api/push/<token>') }}"</pre>
-  <form method="post" action="/monitors/{{ m.id }}/push-token" data-confirm="{{ _('Make a new URL? The current one stops working.') }}"><button class="btn small">{{ _("New URL") }}</button></form>
-  {% if m.last_push %}<p class="muted">{{ _("Last call {ago}", ago=m.last_push|ago) }}</p>{% endif %}
-</div>
-{% endif %}
-
-{% if locations|length > 1 %}
-<div class="card">
-  <h2>{{ _("Locations") }}</h2>
-  <p class="muted">{{ _("Alerts when {n} of {total} locations see a problem.", n=[m.min_bad_probes, locations|length]|min, total=locations|length) }}</p>
-  <table class="table compact">
-    <thead><tr><th>{{ _("Probe") }}</th><th>{{ _("Last round") }}</th><th>{{ _("State") }}</th><th>{{ _("Detail") }}</th></tr></thead>
-    <tbody>
-    {% for l in locations %}
-      <tr>
-        <td>{{ l.name }}</td>
-        <td>{{ l.last_check|ago if l.last_check else '–' }}</td>
-        <td>{% if l.last_check is none %}<span class="badge b-unknown">{{ _("no data") }}</span>{% elif l.fail_count >= m.consecutive %}<span class="badge b-alert">{{ _("bad") }}</span>{% elif l.fail_count %}<span class="badge b-pending">{{ _("{n} bad in a row", n=l.fail_count) }}</span>{% else %}<span class="badge b-ok">{{ _("ok") }}</span>{% endif %}</td>
-        <td class="detail">{{ l.last_error or '' }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% endif %}
-
-{% if m.probe == 'mtr' %}
-<div class="card" id="hops">
-  <div class="chart-head">
-    <h2>{{ _("Path to the target") }}</h2>
-    <div class="inline-form wrap">
-      {% if locations|length > 1 %}
-      <select id="hop-probe" name="probe" aria-label="{{ _('Location') }}">{% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select>
-      {% endif %}
-      <select id="hop-time" name="t" aria-label="{{ _('Round') }}">
-        <option value="">{{ _("Latest") }}</option>
-        {% for t in hop_times %}<option value="{{ t.isoformat() }}">{{ t|dt('%H:%M:%S') }}</option>{% endfor %}
-      </select>
-    </div>
-  </div>
-  <div id="hop-table" hx-get="/monitors/{{ m.id }}/hops" hx-trigger="load, every 60s, change from:#hop-time, change from:#hop-probe" hx-include="#hop-time, #hop-probe"></div>
-</div>
-{% endif %}
-
-<div class="grid2">
-  <div class="card">
-    <h2>{{ _("Last round") }}</h2>
-    {% if last %}
-      <p class="muted">{{ last.time|dt('%Y-%m-%d %H:%M:%S') }} ({{ last.time|ago }})</p>
-      <p>{{ _("{received}/{sent} replies", received=last.received, sent=last.sent) }} · {{ _("loss") }} <b>{{ '%.0f'|format(last.loss) }}%</b> ·
-         {{ _("median") }} <b>{{ last.median|ms }}</b> · min {{ last.min|ms }} · max {{ last.max|ms }}</p>
-      <div class="rtts mono">
-        {% for r in last.rtts %}<span class="{{ 'lost' if r is none }}">{{ '%.1f'|format(r) if r is not none else (_('lost') if m.probe == 'ping' else _('failed')) }}</span>{% endfor %}
-      </div>
-      {% if last.detail %}<p class="detail">{{ _("Failures:") if last.received < last.sent else _("Detail:") }} {{ last.detail }}</p>{% endif %}
-    {% else %}
-      <p class="muted">{{ _("No data yet.") }}{% if p == 'pending' %} {{ _("The window hasn't started.") }}{% endif %}</p>
-    {% endif %}
-  </div>
-  <div class="card">
-    <h2>{{ _("Alerting") }}</h2>
-    <ul class="kv">
-      <li><span>{{ _("Loss threshold") }}</span><b>{{ ('%.0f%%'|format(m.loss_threshold)) if m.loss_threshold is not none else _('off') }}</b></li>
-      <li><span>{{ _("Median threshold") }}</span><b>{{ ('%.0f ms'|format(m.latency_threshold)) if m.latency_threshold is not none else _('off') }}</b></li>
-      <li><span>{{ _("Rounds in a row") }}</span><b>{{ m.consecutive }}</b></li>
-      {% if m.probe != 'ping' %}<li><span>{{ _("Timeout") }}</span><b>{{ m.timeout_ms }} ms</b></li>{% endif %}
-      {% if m.probe == 'http' %}
-      <li><span>{{ _("Expected status") }}</span><b class="mono">{{ m.http_method }} → {{ m.expected_status }}</b></li>
-      {% if m.http_keyword %}<li><span>{{ _("Body must contain") }}</span><b>{{ m.http_keyword }}</b></li>{% endif %}
-      {% if not m.verify_tls %}<li><span>TLS</span><b>{{ _("certificate not verified") }}</b></li>{% endif %}
-      {% endif %}
-      <li><span>{{ _("Email") }}</span><b>{{ m.notify_emails or '–' }}{% if not m.alerts_enabled %} ({{ _("summary only") }}){% endif %}</b></li>
-      <li><span>{{ _("Channels") }}</span><b>{{ channel_names|join(', ') or '–' }}</b></li>
-    </ul>
-    {% if m.notes %}<p class="notes">{{ m.notes }}</p>{% endif %}
-  </div>
-</div>
-
-<div class="card" id="share">
-  <h2>{{ _("Share") }}</h2>
-  {% if new_share_link %}
-    <div class="flash flash-success">
-      <p>{{ _("New link – copy it now, it can't be shown again:") }}</p>
-      <input class="mono copy" readonly value="{{ new_share_link }}" onclick="this.select()">
-    </div>
-  {% endif %}
-  <p class="muted">{{ _("A read-only link to this graph that works without logging in, for a customer or a colleague.") }}</p>
-  <form method="post" action="/monitors/{{ m.id }}/share" class="inline-form wrap">
-    <select name="period" aria-label="{{ _('Period') }}">
-      {% if m.mode == 'scheduled' %}<option value="window">{{ _("The window") }}</option>{% endif %}
-      <option value="live">{{ _("Live graph (up to 30 days back)") }}</option>
-      <option value="24h">{{ _("The last 24 hours, fixed") }}</option>
-      <option value="7d">{{ _("The last 7 days, fixed") }}</option>
-    </select>
-    <select name="days" aria-label="{{ _('Valid for') }}">
-      <option value="1">{{ _("valid 1 day") }}</option>
-      <option value="7" selected>{{ _("valid 7 days") }}</option>
-      <option value="30">{{ _("valid 30 days") }}</option>
-      <option value="90">{{ _("valid 90 days") }}</option>
-    </select>
-    <input name="note" placeholder="{{ _('Note shown on the page (optional)') }}">
-    <label class="check"><input type="checkbox" name="show_target" checked> {{ _("Show the target") }}</label>
-    <button class="btn small">{{ _("Create link") }}</button>
-  </form>
-  {% if share_links %}
-  <table class="table compact">
-    <tbody>
-    {% for l in share_links %}
-      <tr>
-        <td>{% if l.period_start %}{{ l.period_start|dt }} → {{ l.period_end|dt }}{% else %}{{ _("live") }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}</td>
-        <td class="muted">{{ _("by {user}", user=l.created_by_name or '–') }} · {{ _("expires {when}", when=l.expires_at|ago) }} · {{ _("{n} views", n=l.views) }}</td>
-        <td class="right"><form method="post" action="/monitors/{{ m.id }}/share/{{ l.id }}/revoke"><button class="btn small danger">{{ _("Revoke") }}</button></form></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-</div>
-
-<div class="card">
-  <h2>{{ _("Events") }}</h2>
-  {% if events %}
-  <table class="table compact">
-    <tbody>
-    {% for e in events %}
-      <tr>
-        <td class="muted nowrap">{{ e.time|dt('%Y-%m-%d %H:%M') }}</td>
-        <td><span class="badge b-ev-{{ e.kind }}">{{ event_labels.get(e.kind, e.kind) }}</span></td>
-        <td>{{ e.message }}</td>
-        <td class="muted">{{ '✉ ' ~ _('sent') if e.emailed }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}<p class="muted">{{ _("No events yet.") }}</p>{% endif %}
-</div>
+{% include "monitor/_tabs.html" %}
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/vendor/uPlot.iife.min.js"></script>
-<script src="/static/chart.js"></script>
-<script src="/static/confirm.js"></script>
+<script src="/static/chart.js?v={{ asset_version }}"></script>
 {% endblock %}

@@ -1,0 +1,63 @@
+{% import "_ui.html" as ui with context %}
+{% set p = phase(m) %}
+{% set phase_labels = {'alert': _('alert'), 'ok': _('ok'), 'unknown': _('unknown'), 'pending': _('pending'), 'paused': _('paused'), 'finished': _('finished')} %}
+{% if new_push_url or m.probe == 'push' %}
+<div class="card">
+  <h2>{{ _("Push URL") }}</h2>
+  {% if new_push_url %}
+    {{ ui.secret(_("Copy it now, it can't be shown again:"), new_push_url, id="push-url") }}
+  {% endif %}
+  <p class="muted">{{ _("Call this URL (GET or POST) each time the job has run, at least every {interval} seconds. Add ?status=down&msg=… to report a failure, and &ping=… for a time in ms to graph.", interval=m.interval_s) }}</p>
+  <pre class="mono small">curl -fsS -m 10 --retry 3 "{{ new_push_url or (settings.base_url ~ '/api/push/<token>') }}"</pre>
+  <form method="post" action="/monitors/{{ m.id }}/push-token" data-confirm="{{ _('Make a new URL? The current one stops working.') }}"><button class="btn small">{{ _("New URL") }}</button></form>
+  {% if m.last_push %}<p class="muted">{{ _("Last call {ago}", ago=m.last_push|ago) }}</p>{% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="chart-head">
+    <div class="seg" id="ranges">
+      {% if m.mode == 'scheduled' %}<button data-range="window">{{ _("Window") }}</button>{% endif %}
+      {% for r in ['1h','3h','12h','24h','7d','30d','1y'] %}<button data-range="{{ r }}">{{ r }}</button>{% endfor %}
+    </div>
+    {% if locations|length > 1 %}
+    <div class="seg" id="probes" aria-label="{{ _('Location') }}">
+      {% for l in locations %}<button data-probe="{{ l.id }}" class="{{ 'on' if loop.first }}">{{ l.name }}</button>{% endfor %}
+      <button data-probe="all" title="{{ _('Median from every location in one graph') }}">{{ _("Compare") }}</button>
+    </div>
+    {% endif %}
+    <div class="legend-note">
+      <span class="sw sw-med"></span> {{ _("median") }}
+      <span class="sw sw-smoke"></span> {{ _("spread (min–max, 10–90%, 25–75%)") }}
+      <span class="sw sw-loss"></span> {{ _("loss %") }}
+      <span class="sw sw-maint"></span> {{ _("maintenance") }}
+    </div>
+  </div>
+  <div id="chart" data-monitor="{{ m.id }}" data-range="{{ default_range }}"
+       data-i18n='{{ {"rounds": _("Rounds"), "avg_median": _("Avg median"), "best": _("Best"), "worst": _("Worst"), "avg_loss": _("Avg loss"), "rounds_with_loss": _("Rounds with loss"), "uptime": _("Uptime"), "median": _("median"), "loss": _("loss")}|tojson|forceescape }}'></div>
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <h2>{{ _("Last round") }}</h2>
+    {% if last %}
+      <p class="muted">{{ last.time|dt('%Y-%m-%d %H:%M:%S') }} ({{ last.time|ago }})</p>
+      <p>{{ _("{received}/{sent} replies", received=last.received, sent=last.sent) }} · {{ _("loss") }} <b>{{ '%.0f'|format(last.loss) }}%</b> ·
+         {{ _("median") }} <b>{{ last.median|ms }}</b> · min {{ last.min|ms }} · max {{ last.max|ms }}</p>
+      <div class="rtts mono">
+        {% for r in last.rtts %}<span class="{{ 'lost' if r is none }}">{{ '%.1f'|format(r) if r is not none else (_('lost') if m.probe == 'ping' else _('failed')) }}</span>{% endfor %}
+      </div>
+      {% if last.detail %}<p class="detail">{{ _("Failures:") if last.received < last.sent else _("Detail:") }} {{ last.detail }}</p>{% endif %}
+    {% else %}
+      <p class="muted">{{ _("No data yet.") }}{% if p == 'pending' %} {{ _("The window hasn't started.") }}{% endif %}</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>{{ _("Recent events") }}</h2>
+    {% if events %}
+    {% include "monitor/_events_table.html" %}
+    <p><a href="?tab=events" hx-get="?tab=events" hx-target="#monitor-tabs" hx-swap="outerHTML" hx-push-url="true">{{ _("All events") }} →</a></p>
+    {% else %}<p class="muted">{{ _("No events yet.") }}</p>{% endif %}
+  </div>
+</div>

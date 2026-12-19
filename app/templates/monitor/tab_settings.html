@@ -1,0 +1,35 @@
+<div class="grid2">
+  <div class="card">
+    <h2>{{ _("Alerting") }}</h2>
+    <ul class="kv">
+      <li><span>{{ _("Loss threshold") }}</span><b>{{ ('%.0f%%'|format(m.loss_threshold)) if m.loss_threshold is not none else _('off') }}</b></li>
+      <li><span>{{ _("Median threshold") }}</span><b>{{ ('%.0f ms'|format(m.latency_threshold)) if m.latency_threshold is not none else _('off') }}</b></li>
+      <li><span>{{ _("Rounds in a row") }}</span><b>{{ m.consecutive }}</b></li>
+      {% if m.probe != 'ping' %}<li><span>{{ _("Timeout") }}</span><b>{{ m.timeout_ms }} ms</b></li>{% endif %}
+      {% if m.probe == 'http' %}
+      <li><span>{{ _("Expected status") }}</span><b class="mono">{{ m.http_method }} → {{ m.expected_status }}</b></li>
+      {% if m.http_keyword %}<li><span>{{ _("Body must contain") }}</span><b>{{ m.http_keyword }}</b></li>{% endif %}
+      {% if not m.verify_tls %}<li><span>TLS</span><b>{{ _("certificate not verified") }}</b></li>{% endif %}
+      {% endif %}
+      <li><span>{{ _("Email") }}</span><b>{{ m.notify_emails or '–' }}{% if not m.alerts_enabled %} ({{ _("summary only") }}){% endif %}</b></li>
+      <li><span>{{ _("Channels") }}</span><b>{{ channel_names|join(', ') or '–' }}</b></li>
+    </ul>
+    {% if m.notes %}<p class="notes">{{ m.notes }}</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>{{ _("Probing") }}</h2>
+    <ul class="kv">
+      <li><span>{{ _("Type") }}</span><b>{{ m.probe|upper }}</b></li>
+      <li><span>{{ _("Target") }}</span><b class="mono">{{ display_target(m) }}</b></li>
+      <li><span>{{ _("Every") }}</span><b>{{ m.interval_s }} s</b></li>
+      {% if m.probe != 'push' %}<li><span>{{ _("Attempts per round") }}</span><b>{{ m.pings }}</b></li>{% endif %}
+      <li><span>{{ _("Measured from") }}</span><b>{{ locations|map(attribute='name')|join(', ') }}</b></li>
+      {% if m.tags %}<li><span>{{ _("Tags") }}</span><b>{{ m.tags|join(', ') }}</b></li>{% endif %}
+    </ul>
+    <div class="actions card-foot">
+      <a class="btn primary" href="/monitors/{{ m.id }}/edit">{{ _("Edit") }}</a>
+      <a class="btn" href="/maintenance/new?monitor={{ m.id }}">{{ _("Plan maintenance") }}</a>
+      <form method="post" action="/monitors/{{ m.id }}/delete" data-confirm="{{ _('Delete this monitor and all its data?') }}"><button class="btn danger">{{ _("Delete") }}</button></form>
+    </div>
+  </div>
+</div>

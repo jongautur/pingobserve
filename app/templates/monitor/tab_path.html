@@ -1,0 +1,38 @@
+{% if locations|length > 1 %}
+<div class="card">
+  <h2>{{ _("Locations") }}</h2>
+  <p class="muted">{{ _("Alerts when {n} of {total} locations see a problem.", n=[m.min_bad_probes, locations|length]|min, total=locations|length) }}</p>
+  <table class="table compact">
+    <thead><tr><th>{{ _("Probe") }}</th><th>{{ _("Last round") }}</th><th>{{ _("State") }}</th><th>{{ _("Detail") }}</th></tr></thead>
+    <tbody>
+    {% for l in locations %}
+      <tr>
+        <td>{{ l.name }}</td>
+        <td>{{ l.last_check|ago if l.last_check else '–' }}</td>
+        <td>{% if l.last_check is none %}<span class="badge b-unknown">{{ _("no data") }}</span>{% elif l.fail_count >= m.consecutive %}<span class="badge b-alert">{{ _("bad") }}</span>{% elif l.fail_count %}<span class="badge b-pending">{{ _("{n} bad in a row", n=l.fail_count) }}</span>{% else %}<span class="badge b-ok">{{ _("ok") }}</span>{% endif %}</td>
+        <td class="detail">{{ l.last_error or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if m.probe == 'mtr' %}
+<div class="card" id="hops">
+  <div class="chart-head">
+    <h2>{{ _("Path to the target") }}</h2>
+    <div class="inline-form wrap">
+      {% if locations|length > 1 %}
+      <select id="hop-probe" name="probe" aria-label="{{ _('Location') }}">{% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select>
+      {% endif %}
+      <select id="hop-time" name="t" aria-label="{{ _('Round') }}">
+        <option value="">{{ _("Latest") }}</option>
+        {% for t in hop_times %}<option value="{{ t.isoformat() }}">{{ t|dt('%H:%M:%S') }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div id="hop-table" hx-get="/monitors/{{ m.id }}/hops" hx-trigger="load, every 60s, change from:#hop-time, change from:#hop-probe" hx-include="#hop-time, #hop-probe"></div>
+</div>
+{% endif %}
+

@@ -1,0 +1,2 @@
+# Browser tests (tests/browser). After installing: playwright install chromium
+playwright==1.66.1
