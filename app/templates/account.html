@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ _("Account") }} · Ping Observe{% endblock %}
+{% block content %}
+{{ ui.page_header(_("Account"), _("Your own settings. They are saved on your account and follow you to every browser.")) }}
+
+<div class="grid2">
+  <form method="post" action="/account" class="card stack">
+    <h2>{{ _("Profile and preferences") }}</h2>
+    <ul class="kv">
+      <li><span>{{ _("Username") }}</span><b>{{ user.username }}</b></li>
+      <li><span>{{ _("Login") }}</span><b>{{ _("local") if user.auth_source == 'local' else _("single sign-on") }}</b></li>
+      <li><span>{{ _("Role") }}</span><b>{{ _("admin") if user.is_admin else _("user") }}</b></li>
+    </ul>
+    {% if user.auth_source == 'local' %}
+    <label>{{ _("Email (used as default for alerts)") }} <input name="email" type="email" value="{{ user.email or '' }}" placeholder="you@example.com"></label>
+    {% else %}
+    <ul class="kv"><li><span>{{ _("Email") }}</span><b>{{ user.email or '–' }}</b></li></ul>
+    <p class="hint">{{ _("Your email comes from single sign-on.") }}</p>
+    {% endif %}
+    <label>{{ _("Language") }}
+      <select name="language">
+        <option value="">{{ _("The browser's language") }}</option>
+        {% for code, label in languages.items() %}<option value="{{ code }}" {{ 'selected' if user.language == code }}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <fieldset>
+      <legend>{{ _("Theme") }}</legend>
+      <div class="radio-row">
+        {% for code, label in themes.items() %}
+        <label class="radio"><input type="radio" name="theme" value="{{ code }}" {{ 'checked' if current_theme(request) == code }}> {{ _(label) }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="form-actions"><button class="btn primary">{{ _("Save") }}</button></div>
+  </form>
+
+  {% if user.auth_source == 'local' %}
+  <form method="post" action="/account/password" class="card stack">
+    <h2>{{ _("Change password") }}</h2>
+    <label>{{ _("Current password") }} <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>{{ _("New password") }} <input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>{{ _("Confirm new password") }} <input name="confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+    <div class="form-actions"><button class="btn">{{ _("Change password") }}</button></div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

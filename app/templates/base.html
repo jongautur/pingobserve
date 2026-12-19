@@ -38,18 +38,8 @@
     </nav>
     <div class="side-foot">
       <div class="row">
-        {% if user.auth_source == 'local' %}<a href="/account/password" title="{{ _('Account') }}"><b>{{ user.username }}</b></a>{% else %}<b>{{ user.username }}</b>{% endif %}
+        <a href="/account" title="{{ _('Account') }}"{% if request.url.path.startswith('/account') %} aria-current="page"{% endif %}><b>{{ user.username }}</b></a>
         <form method="post" action="/logout"><button class="link">{{ _("Log out") }}</button></form>
-      </div>
-      <div class="row">
-        {% for code, label in themes.items() %}
-          {% if code == current_theme(request) %}<b>{{ _(label) }}</b>{% else %}<a href="/theme/{{ code }}?next={{ request.url.path }}">{{ _(label) }}</a>{% endif %}
-        {% endfor %}
-      </div>
-      <div class="row">
-        {% for code, label in languages.items() %}
-          {% if code == current_language() %}<b>{{ label }}</b>{% else %}<a href="/lang/{{ code }}?next={{ request.url.path }}">{{ label }}</a>{% endif %}
-        {% endfor %}
       </div>
       <div class="row small">
         <span>Ping Observe {{ version }}</span> · <a href="{{ settings.source_url }}" rel="noopener">{{ _("Source code") }}</a> <span>(AGPL-3.0)</span>

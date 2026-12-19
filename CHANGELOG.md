@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.5.2 – 2026-12-19
+
+### Added
+- **Account page** (click your name in the sidebar): language, theme, email (local users) and password in one
+  place. Language and theme are saved on the account, so they follow you to every browser; "The browser's
+  language" leaves it to the browser as before. Database migration 0007 adds the two columns.
+
+### Changed
+- The sidebar footer is down to your name, Log out and the version; the theme and language links moved to the
+  account page. The login page keeps its language links.
+
+### Fixed
+- An empty monitor list said "Nothing here yet." above the empty-state card, which said the same.
+
 ## 0.5.1 – 2026-12-19
 
 ### Changed

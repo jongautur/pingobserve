@@ -342,7 +342,6 @@
   "not configured": "ekki uppsett",
   "Note shown on the page (optional)": "Athugasemd sem birtist á síðunni (valfrjálst)",
   "Notes": "Athugasemdir",
-  "Nothing here yet.": "Ekkert hér enn.",
   "Nothing on this page yet.": "Ekkert á þessari síðu enn.",
   "Nothing planned.": "Ekkert á dagskrá.",
   "Nothing recorded yet.": "Ekkert skráð enn.",
@@ -626,5 +625,12 @@
   "Path & locations": "Leið og staðsetningar",
   "Recent events": "Nýlegir atburðir",
   "Sharing": "Deiling",
-  "Showing the latest {n}.": "Sýni nýjustu {n}."
+  "Showing the latest {n}.": "Sýni nýjustu {n}.",
+  "Language": "Tungumál",
+  "Profile and preferences": "Notandi og stillingar",
+  "single sign-on": "einskráning (SSO)",
+  "The browser's language": "Tungumál vafrans",
+  "Theme": "Útlit",
+  "Your email comes from single sign-on.": "Netfangið kemur frá einskráningu (SSO).",
+  "Your own settings. They are saved on your account and follow you to every browser.": "Þínar eigin stillingar. Þær vistast á aðganginum þínum og fylgja þér í alla vafra."
 }
