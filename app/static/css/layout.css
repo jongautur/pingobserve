@@ -58,3 +58,4 @@
 @media (max-width: 700px) {
   .row2, .row3 { grid-template-columns: 1fr; }
 }
+.contents { display: contents; }

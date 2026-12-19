@@ -1,0 +1,7 @@
+{#- Settings of the TLS monitor type; shown only while that type is picked (see monitor_types.py). -#}
+  <fieldset>
+    <legend>{{ _("Certificate") }}</legend>
+    <label>{{ _("Alert when it expires within (days)") }} <input type="number" name="tls_warn_days" min="0" max="365" value="{{ m.tls_warn_days or 14 }}"></label>
+    <p class="hint">{{ _("Each attempt is a TLS handshake; it fails if the certificate doesn't verify for the host name or expires within this many days.") }}</p>
+  </fieldset>
+

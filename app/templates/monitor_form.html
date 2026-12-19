@@ -11,68 +11,24 @@
     <legend>{{ _("Target") }}</legend>
     <label>{{ _("Probe") }}
       <select name="probe" id="probe">
-        <option value="ping" {{ 'selected' if m.probe == 'ping' }}>{{ _("ICMP ping") }}</option>
-        <option value="tcp" {{ 'selected' if m.probe == 'tcp' }}>{{ _("TCP connect") }}</option>
-        <option value="http" {{ 'selected' if m.probe == 'http' }}>{{ _("HTTP(S) request") }}</option>
-        <option value="dns" {{ 'selected' if m.probe == 'dns' }}>{{ _("DNS lookup") }}</option>
-        <option value="tls" {{ 'selected' if m.probe == 'tls' }}>{{ _("TLS certificate") }}</option>
-        <option value="mtr" {{ 'selected' if m.probe == 'mtr' }}>{{ _("Ping + traceroute (MTR)") }}</option>
-        <option value="push" {{ 'selected' if m.probe == 'push' }}>{{ _("Push (heartbeat)") }}</option>
+        {% for t in types.values() %}<option value="{{ t.name }}" {{ 'selected' if m.probe == t.name }}>{{ _(t.label) }}</option>{% endfor %}
       </select>
     </label>
-    <div class="row2" data-show-when="probe=ping,tcp,tls,mtr">
-      <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host if m.probe in ('ping', 'tcp', 'tls', 'mtr') }}" class="mono" placeholder="1.1.1.1 / router.example.net"></label>
-      <label data-show-when="probe=tcp,tls">{{ _("Port") }} <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" placeholder="443"></label>
+    {% set host_types = type_names(target=("host", "host_port")) %}
+    <div class="row2" data-show-when="probe={{ host_types }}">
+      <label>{{ _("Host or IP") }} <input name="host" value="{{ m.host if m.probe in host_types.split(',') }}" class="mono" placeholder="1.1.1.1 / router.example.net"></label>
+      <label data-show-when="probe={{ type_names(target='host_port') }}">{{ _("Port") }} <input type="number" name="port" min="1" max="65535" value="{{ m.port or '' }}" placeholder="443"></label>
     </div>
-    <p class="hint" data-show-when="probe=push">{{ _("A push monitor isn't measured: another system (a backup job, a cron task, a device) calls its URL when it has run. You get the URL once the monitor is saved. If no call comes within the interval, that counts as a failed round.") }}</p>
-    <p class="hint" data-show-when="probe=mtr">{{ _("Pings the target like an ICMP monitor and traces the path to it each round, with loss and latency per hop (like PingPlotter).") }}</p>
-    <label data-show-when="probe=http">URL <input name="url" value="{{ m.url or '' }}" class="mono" placeholder="https://example.com/health"></label>
+    {% for t in types.values() if t.hint %}<p class="hint" data-show-when="probe={{ t.name }}">{{ _(t.hint) }}</p>{% endfor %}
+    <label data-show-when="probe={{ type_names(target='url') }}">URL <input name="url" value="{{ m.url or '' }}" class="mono" placeholder="https://example.com/health"></label>
     <label>{{ _("Name") }} <input name="name" value="{{ m.name }}" placeholder="{{ _('Defaults to the target') }}"></label>
     <label>{{ _("Tags") }} <input name="tags" value="{{ (m.tags or [])|join(', ') }}" placeholder="core, upstream, customer:acme, pop:rvk"></label>
     <p class="hint">{{ _("Tags group monitors: filter the list by them, and send a tag's notifications to a channel or silence them during maintenance.") }}</p>
   </fieldset>
 
-  <fieldset data-show-when="probe=http">
-    <legend>HTTP</legend>
-    <div class="row3">
-      <label>{{ _("Method") }}
-        <select name="http_method">
-          {% for meth in ['GET', 'HEAD'] %}<option {{ 'selected' if m.http_method == meth }}>{{ meth }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>{{ _("Expected status") }} <input name="expected_status" value="{{ m.expected_status }}" class="mono" placeholder="200-399"></label>
-      <label>{{ _("Body must contain") }} <input name="http_keyword" value="{{ m.http_keyword }}" placeholder="{{ _('optional') }}"></label>
-    </div>
-    <label class="check"><input type="checkbox" name="verify_tls" {{ 'checked' if m.verify_tls }}> {{ _("Verify TLS certificate") }}</label>
-    <p class="hint">{{ _("Each attempt opens a new connection, so the time includes connecting, the TLS handshake and the full response. Redirects are not followed.") }}</p>
-  </fieldset>
-
-  <fieldset data-show-when="probe=http">
-    <legend>{{ _("JSON check (optional)") }}</legend>
-    <div class="row2">
-      <label>{{ _("Field") }} <input name="http_json_path" value="{{ m.http_json_path or '' }}" class="mono" placeholder="status / checks.db.ok / items.0.state"></label>
-      <label>{{ _("Must equal") }} <input name="http_json_value" value="{{ m.http_json_value or '' }}" class="mono" placeholder="ok / true"></label>
-    </div>
-    <p class="hint">{{ _("The response must be JSON with this field; leave the value empty to only require that the field exists.") }}</p>
-  </fieldset>
-
-  <fieldset data-show-when="probe=dns">
-    <legend>DNS</legend>
-    <div class="row3">
-      <label>{{ _("Name to look up") }} <input name="dns_name" value="{{ m.dns_name or '' }}" class="mono" placeholder="example.com"></label>
-      <label>{{ _("Record type") }}
-        <select name="dns_type">{% for t in dns_types %}<option {{ 'selected' if m.dns_type == t }}>{{ t }}</option>{% endfor %}</select>
-      </label>
-      <label>{{ _("DNS server") }} <input name="dns_server" value="{{ m.dns_server or '' }}" class="mono" placeholder="{{ _("the probe's own") }}"></label>
-    </div>
-    <label>{{ _("An answer must contain") }} <input name="expect_value" value="{{ m.expect_value or '' }}" class="mono" placeholder="{{ _('optional, e.g. 192.0.2.10') }}"></label>
-  </fieldset>
-
-  <fieldset data-show-when="probe=tls">
-    <legend>{{ _("Certificate") }}</legend>
-    <label>{{ _("Alert when it expires within (days)") }} <input type="number" name="tls_warn_days" min="0" max="365" value="{{ m.tls_warn_days or 14 }}"></label>
-    <p class="hint">{{ _("Each attempt is a TLS handshake; it fails if the certificate doesn't verify for the host name or expires within this many days.") }}</p>
-  </fieldset>
+  {% for t in types.values() if t.settings %}
+  <div class="contents" data-show-when="probe={{ t.name }}">{% include "monitor/types/" ~ t.name ~ ".html" %}</div>
+  {% endfor %}
 
   {% if probes|length > 1 %}
   <fieldset>
@@ -110,9 +66,9 @@
           {% endfor %}
         </select>
       </label>
-      <label data-show-when="probe=ping,tcp,http,dns,tls,mtr">{{ _("Attempts per round") }} <input type="number" name="pings" id="pings" data-defaults-from="probe" data-defaults='{{ default_attempts|tojson }}' min="1" max="100" value="{{ m.pings }}"></label>
+      <label data-show-when="probe={{ type_names(measured=True) }}">{{ _("Attempts per round") }} <input type="number" name="pings" id="pings" data-defaults-from="probe" data-defaults='{{ default_attempts|tojson }}' min="1" max="100" value="{{ m.pings }}"></label>
     </div>
-    <label data-show-when="probe=tcp,http,dns,tls">{{ _("Timeout (ms)") }} <input type="number" name="timeout_ms" min="100" max="30000" step="100" value="{{ m.timeout_ms }}"></label>
+    <label data-show-when="probe={{ type_names(timeout=True) }}">{{ _("Timeout (ms)") }} <input type="number" name="timeout_ms" min="100" max="30000" step="100" value="{{ m.timeout_ms }}"></label>
     <p class="hint">{{ _("Each round makes N attempts (one per second) and records median, spread and the share of failed attempts (loss).") }}</p>
   </fieldset>
 

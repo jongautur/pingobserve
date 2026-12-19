@@ -6,7 +6,8 @@ from datetime import datetime
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients
-from .probes import DNS_TYPES, PROBES, parse_status_spec, valid_host, validate_url
+from .monitor_types import TYPES
+from .probes import DNS_TYPES, parse_status_spec, valid_host, validate_url
 
 DEFAULTS = {
     "name": "",
@@ -44,8 +45,6 @@ DEFAULTS = {
 }
 
 # Sensible attempts-per-round defaults (the form switches between them)
-DEFAULT_ATTEMPTS = {"ping": 20, "tcp": 10, "http": 5, "dns": 5, "tls": 1, "mtr": 10, "push": 1}
-NO_TARGET = ("push",)  # types without a target to measure
 
 
 MAX_TAGS = 20
@@ -116,8 +115,10 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
     except ValueError:
         errors.append(_("Invalid date/time."))
 
-    if d["probe"] not in PROBES:
+    t = TYPES.get(d["probe"])
+    if t is None:
         errors.append(_("Unknown probe type."))
+        t = TYPES["ping"]  # validate the rest against something sensible
     elif d["probe"] == "http":
         try:
             d["host"] = validate_url(d["url"])
@@ -137,16 +138,17 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
         if d["dns_server"] and not valid_host(d["dns_server"]):
             errors.append(_("The DNS server must be an IP address."))
         d["host"] = d["dns_name"] or ""
-    elif d["probe"] == "push":
-        d["host"] = "push"
+    elif not t.measured:
+        d["host"] = d["probe"]
         d["pings"] = 1
     elif not valid_host(d["host"]):
         errors.append(_("Target must be a hostname or IP address."))
-    if d["probe"] == "tls" and d["port"] is None:
-        d["port"] = 443
-    if d["probe"] in ("tcp", "tls") and not (d["port"] and 1 <= d["port"] <= 65535):
-        errors.append(_("TCP probes need a port between 1 and 65535."))
-    if d["probe"] not in ("tcp", "tls"):
+    if t.target == "host_port":
+        if d["port"] is None:
+            d["port"] = t.default_port
+        if not (d["port"] and 1 <= d["port"] <= 65535):
+            errors.append(_("TCP probes need a port between 1 and 65535."))
+    else:
         d["port"] = None
     if d["probe"] != "dns":
         d["dns_name"] = None
@@ -156,21 +158,22 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
         d["min_bad_probes"] = 1
     if d["probe"] != "http":
         d["url"] = None
-    if d["probe"] not in ("ping", "mtr", "push") and not 100 <= d["timeout_ms"] <= 30000:
+    if t.timeout and not 100 <= d["timeout_ms"] <= 30000:
         errors.append(_("Timeout must be between 100 and 30000 ms."))
     if d["mode"] not in ("continuous", "scheduled"):
         errors.append(_("Unknown mode."))
-    if d["probe"] == "push" and not 10 <= d["interval_s"] <= 7 * 86400:
-        errors.append(_("A heartbeat can be expected every 10 seconds to every 7 days."))
-    elif d["probe"] != "push" and not 10 <= d["interval_s"] <= 86400:
-        errors.append(_("Interval must be between 10 and 86400 seconds."))
+    if not 10 <= d["interval_s"] <= t.max_interval:
+        if t.measured:
+            errors.append(_("Interval must be between 10 and 86400 seconds."))
+        else:
+            errors.append(_("A heartbeat can be expected every 10 seconds to every 7 days."))
     if not 1 <= d["pings"] <= 100:
         errors.append(_("Pings per round must be 1–100."))
-    elif d["probe"] == "push":
+    elif not t.measured:
         pass  # the interval is how often a heartbeat is expected
-    elif d["probe"] in ("ping", "mtr") and d["pings"] + 5 > d["interval_s"]:
+    elif not t.timeout and d["pings"] + 5 > d["interval_s"]:
         errors.append(_("Pings are sent 1 per second – interval must be at least pings + 5 seconds."))
-    elif d["probe"] not in ("ping", "mtr") and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
+    elif t.timeout and d["pings"] + d["timeout_ms"] / 1000 + 5 > d["interval_s"]:
         errors.append(_("Attempts start 1 per second – interval must be at least attempts + timeout + 5 seconds."))
     if not 1 <= d["consecutive"] <= 100:
         errors.append(_("Consecutive bad rounds must be 1–100."))

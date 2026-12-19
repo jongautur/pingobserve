@@ -1,0 +1,13 @@
+{#- Settings of the DNS monitor type; shown only while that type is picked (see monitor_types.py). -#}
+  <fieldset>
+    <legend>DNS</legend>
+    <div class="row3">
+      <label>{{ _("Name to look up") }} <input name="dns_name" value="{{ m.dns_name or '' }}" class="mono" placeholder="example.com"></label>
+      <label>{{ _("Record type") }}
+        <select name="dns_type">{% for t in dns_types %}<option {{ 'selected' if m.dns_type == t }}>{{ t }}</option>{% endfor %}</select>
+      </label>
+      <label>{{ _("DNS server") }} <input name="dns_server" value="{{ m.dns_server or '' }}" class="mono" placeholder="{{ _("the probe's own") }}"></label>
+    </div>
+    <label>{{ _("An answer must contain") }} <input name="expect_value" value="{{ m.expect_value or '' }}" class="mono" placeholder="{{ _('optional, e.g. 192.0.2.10') }}"></label>
+  </fieldset>
+

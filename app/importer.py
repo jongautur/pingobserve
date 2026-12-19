@@ -20,7 +20,8 @@ from fastapi.responses import RedirectResponse
 
 from . import audit, db
 from .i18n import _
-from .monitor_form import DEFAULT_ATTEMPTS, DEFAULTS, FIELDS, parse_monitor_form, parse_tags
+from .monitor_form import DEFAULTS, FIELDS, parse_monitor_form, parse_tags
+from .monitor_types import DEFAULT_ATTEMPTS
 from .probes import parse_target
 from .web import current_user, flash, render
 

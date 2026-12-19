@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - CSS is split into layers (tokens, base, layout, components, pages) with every colour a variable.
 - One `static/app.js` drives page behaviour through `data-` attributes; templates have no inline scripts.
 - Jinja component macros in `templates/_ui.html`. Static files are cache-busted by content hash.
+- Monitor types are described once in `app/monitor_types.py`; the form, defaults and validation read from it,
+  and each type's own settings live in `templates/monitor/types/<name>.html`.
+- New [development guide](docs/development.md).
 
 ## 0.4.0
 

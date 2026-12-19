@@ -13,7 +13,20 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, api, audit, channels, db, maintenance, metrics, probes_admin, push, share, status
+from . import (
+    __version__,
+    api,
+    audit,
+    channels,
+    db,
+    maintenance,
+    metrics,
+    monitor_types,
+    probes_admin,
+    push,
+    share,
+    status,
+)
 from . import series as graph_data
 from .auth import router as auth_router
 from .config import INSECURE_DEFAULT_SECRET, settings
@@ -21,7 +34,8 @@ from .csrf import CrossSiteProtection
 from .i18n import LANGUAGES, N_, _, pick_language, set_language
 from .importer import router as import_router
 from .mailer import parse_recipients, send_mail
-from .monitor_form import DEFAULT_ATTEMPTS, DEFAULTS, FIELDS, parse_local_dt, parse_monitor_form, parse_tags
+from .monitor_form import DEFAULTS, FIELDS, parse_local_dt, parse_monitor_form, parse_tags
+from .monitor_types import DEFAULT_ATTEMPTS, TYPES
 from .probe_api import router as probe_router
 from .probes import DNS_TYPES, display_target, parse_target
 from .security import hash_password, hash_token
@@ -181,7 +195,9 @@ def dashboard(request: Request, q: str = "", tag: str = "", state: str = "", use
 # --------------------------------------------------------------------------- #
 # Monitor create / edit
 # --------------------------------------------------------------------------- #
-templates.env.globals.update(default_attempts=DEFAULT_ATTEMPTS, display_target=display_target)
+templates.env.globals.update(
+    default_attempts=DEFAULT_ATTEMPTS, display_target=display_target, types=TYPES, type_names=monitor_types.names
+)
 
 
 def _channel_choices() -> list[dict]:

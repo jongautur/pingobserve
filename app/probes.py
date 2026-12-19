@@ -37,7 +37,6 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
-PROBES = ("ping", "tcp", "http", "dns", "tls", "mtr", "push")
 HOST_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,253}$")
 _LINE_RE = re.compile(r"^(\S+)\s+:\s+(.*)$")
 MAX_BODY = 1024 * 1024  # bytes read per HTTP response (for timing + keyword search)
