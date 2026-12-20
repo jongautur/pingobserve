@@ -4,6 +4,7 @@
 {% macro scope(w) -%}
   {% if w.all_monitors %}{{ _("all monitors") }}
   {%- elif w.tags %}{% for t in w.tags %}<span class="tag">{{ t }}</span> {% endfor %}
+  {%- elif w.host_ids %}{{ _("hosts") }}: {{ w.host_names|join(', ') }}
   {%- else %}{{ w.monitor_names|join(', ') }}{% endif %}
 {%- endmacro %}
 {% macro when(w) -%}

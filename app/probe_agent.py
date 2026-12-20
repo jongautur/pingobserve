@@ -39,6 +39,12 @@ from .security import local_probe_token
 
 log = logging.getLogger("pingobserve.probe")
 
+
+def _private(path: str):
+    """Open for writing, readable by this user only (the buffer holds monitor targets)."""
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w")
+
+
 TICK_SECONDS = 1
 SEND_BATCH = 1000
 MAX_BACKOFF = 60
@@ -97,7 +103,7 @@ class Agent:
             # Also kept on disk: a probe restarted while the server is down keeps measuring.
             with contextlib.suppress(OSError):
                 tmp = f"{settings.probe_buffer_file}.config.tmp"
-                with open(tmp, "w") as f:
+                with _private(tmp) as f:
                     json.dump(data, f, default=str)
                 os.replace(tmp, f"{settings.probe_buffer_file}.config")
         self.monitors = {m["id"]: _parse(m) for m in data["monitors"]}
@@ -246,7 +252,7 @@ class Agent:
         if last == self.saved_seq and (self.buffer or not os.path.exists(path)):
             return
         tmp = f"{path}.tmp"
-        with open(tmp, "w") as f:
+        with _private(tmp) as f:
             for item in self.buffer:
                 f.write(json.dumps(item) + "\n")
         os.replace(tmp, path)

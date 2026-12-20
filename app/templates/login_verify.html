@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Two-factor login") }} · Ping Observe{% endblock %}
+{% block main_class %}center{% endblock %}
+{% block content %}
+<div class="card login">
+  <h1><span class="logo">◉</span> Ping Observe</h1>
+  <p class="muted">{{ _("One more step for {username}.", username=pending.username) }}</p>
+  {% if pending.has_passkey %}
+    <button type="button" class="btn primary block" data-passkey-login data-error="{{ _('The passkey was not accepted.') }}">{{ _("Use a passkey") }}</button>
+    {% if pending.totp_secret or pending.recovery_codes %}<div class="divider"><span>{{ _("or") }}</span></div>{% endif %}
+  {% endif %}
+  {% if pending.totp_secret or pending.recovery_codes %}
+  <form method="post" action="/login/verify" class="stack">
+    <label>{{ _("Code from your authenticator app, or a recovery code") }}
+      <input name="code" autocomplete="one-time-code" required {{ 'autofocus' if not pending.has_passkey }} autocapitalize="off" spellcheck="false"></label>
+    <button class="btn {{ 'primary' if not pending.has_passkey }} block">{{ _("Log in") }}</button>
+  </form>
+  {% endif %}
+  <p class="small"><a href="/login">{{ _("Start over") }}</a></p>
+</div>
+{% endblock %}

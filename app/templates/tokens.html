@@ -31,5 +31,6 @@
   <input name="name" required placeholder="{{ _('What will use it, e.g. Prometheus') }}" class="grow">
   <select name="scope">{% for k, label in scopes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
   <button class="btn primary">{{ _("Create token") }}</button>
+  <p class="muted small full">{{ _("Read and write tokens work with monitors, maintenance, incidents and share links; admin tokens can also manage status pages, probes, channels, users and read the audit log.") }}</p>
 </form>
 {% endblock %}

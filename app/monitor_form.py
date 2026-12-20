@@ -3,6 +3,7 @@
 
 from datetime import datetime
 
+from . import netguard
 from .config import settings
 from .i18n import _
 from .mailer import parse_recipients
@@ -12,6 +13,7 @@ from .probes import DNS_TYPES, parse_status_spec, valid_host, validate_url
 DEFAULTS = {
     "name": "",
     "host": "",
+    "host_id": None,
     "mode": "continuous",
     "interval_s": 60,
     "pings": 20,
@@ -75,6 +77,7 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
     d = dict(DEFAULTS)
     d["probe"] = form.get("probe") or "ping"
     d["host"] = (form.get("host") or "").strip()
+    d["host_id"] = int(form.get("host_id")) if str(form.get("host_id") or "").isdigit() else None
     d["url"] = (form.get("url") or "").strip()
     d["http_method"] = (form.get("http_method") or "GET").upper()
     d["expected_status"] = (form.get("expected_status") or "200-399").strip()
@@ -143,6 +146,11 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
         d["pings"] = 1
     elif not valid_host(d["host"]):
         errors.append(_("Target must be a hostname or IP address."))
+    # Addresses typed in that this server won't connect to (ping and MTR only send packets).
+    if d["probe"] not in ("ping", "mtr"):
+        for address in (d["host"], d.get("dns_server") or ""):
+            if address and (reason := netguard.refusal(address)):
+                errors.append(reason)
     if t.target == "host_port":
         if d["port"] is None:
             d["port"] = t.default_port
@@ -196,6 +204,7 @@ def parse_monitor_form(form) -> tuple[dict, list[str]]:
 FIELDS = [
     "name",
     "host",
+    "host_id",
     "mode",
     "interval_s",
     "pings",

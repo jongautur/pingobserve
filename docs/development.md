@@ -7,11 +7,12 @@ How the code is laid out, and the few rules that keep the web interface consiste
 The tests need PostgreSQL with TimescaleDB. Start a throwaway one and point `TEST_DATABASE_URL` at it:
 
 ```sh
-docker run -d --rm --name po-testdb -e POSTGRES_PASSWORD=ci -p 127.0.0.1:55433:5432 timescale/timescaledb:latest-pg17
+docker run -d --rm --name po-testdb -e POSTGRES_PASSWORD=ci -p 127.0.0.1:55433:5432 timescale/timescaledb:2.32.3-pg17
 pip install -r requirements.txt -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://postgres:ci@127.0.0.1:55433/postgres pytest -q
 ruff check . && ruff format --check .
 python scripts/i18n.py check
+python scripts/api_docs.py check
 ```
 
 Browser tests (`tests/browser`) drive Chromium through the main flows: the monitor form, tabs, bulk
@@ -22,6 +23,26 @@ is installed:
 pip install -r requirements-browser.txt && playwright install chromium
 TEST_DATABASE_URL=… pytest -q tests/browser
 ```
+
+## API first
+
+Everything Ping Observe does is in `app/services/`: plain functions that take a connection, the
+actor (a user, or an API token) and plain values; they validate, write in one transaction, record
+the change in the audit log and return the result, or raise a `ServiceError` (`NotFound`, `Invalid`,
+`Forbidden`). The web routes, the JSON API (`app/api/`) and the MCP server are thin layers over them:
+a route turns its input into a service call, and the result or the error into a page, a flash
+message or JSON. So a rule (what deleting a monitor removes, what is audited) is written once.
+
+**A feature is done when the API can do it too:**
+
+1. The logic is a service function, with a test in `tests/test_services_db.py` or near it.
+2. The web route and an API endpoint both call it. The endpoint has a `summary`, a tag, a docstring
+   for anything not obvious, and the right scope: `token_auth` (read), `writer` or `admin`.
+3. It has an API test (`tests/test_api_full_db.py`), and `python scripts/api_docs.py update` has
+   refreshed the endpoint list in `docs/api.md` (a test fails when it is out of date).
+
+Secrets (tokens, push URLs, share links, temporary passwords) are returned once, by the call that
+makes them, and never listed afterwards.
 
 ## The web interface
 

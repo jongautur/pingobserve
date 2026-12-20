@@ -2,6 +2,7 @@
 """Database pool and startup setup: migrations, TimescaleDB policies, default admin."""
 
 import logging
+import secrets
 
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
@@ -85,15 +86,18 @@ def sync_policies(c) -> None:
 def seed_admin(c) -> None:
     n = c.execute("SELECT count(*) AS n FROM users").fetchone()["n"]
     if n == 0:
+        password = settings.default_admin_password or secrets.token_urlsafe(12)
         c.execute(
             """INSERT INTO users (username, password_hash, is_admin, must_change_password)
                VALUES (%s, %s, TRUE, TRUE)""",
-            (settings.default_admin_user, hash_password(settings.default_admin_password)),
+            (settings.default_admin_user, hash_password(password)),
         )
-        log.warning(
-            "Created default admin user '%s' – you will be asked to change the password on first login",
-            settings.default_admin_user,
-        )
+        if settings.default_admin_password:
+            log.warning("Created the admin user '%s' with DEFAULT_ADMIN_PASSWORD – change it at first login",
+                        settings.default_admin_user)  # fmt: skip
+        else:
+            log.warning("Created the admin user '%s' with the password %s – change it at first login",
+                        settings.default_admin_user, password)  # fmt: skip
 
 
 def init_schema() -> None:

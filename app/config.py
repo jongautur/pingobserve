@@ -19,7 +19,8 @@ class Settings:
     database_url = os.getenv("DATABASE_URL", "postgresql://pingobserve:pingobserve@db:5432/pingobserve")
     secret_key = os.getenv("SECRET_KEY", INSECURE_DEFAULT_SECRET)
     base_url = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
-    secure_cookies = _bool("SECURE_COOKIES", False)
+    # Default: on when BASE_URL is https, so the session cookie is never sent over plain HTTP.
+    secure_cookies = _bool("SECURE_COOKIES", base_url.startswith("https://"))
     timezone = ZoneInfo(os.getenv("APP_TIMEZONE", "UTC"))
     # Storage. Raw rounds serve short graph ranges; pre-computed rollups (5 min, 1 h, 1 day) serve the rest.
     # RETENTION_DAYS is the pre-0.4 name for RAW_RETENTION_DAYS and still works.
@@ -34,7 +35,8 @@ class Settings:
 
     # Default local admin (created only when the users table is empty)
     default_admin_user = os.getenv("DEFAULT_ADMIN_USER", "admin")
-    default_admin_password = os.getenv("DEFAULT_ADMIN_PASSWORD", "admin")
+    # Empty: a random password, written to the log once when the admin is created.
+    default_admin_password = os.getenv("DEFAULT_ADMIN_PASSWORD", "")
 
     # OIDC
     oidc_issuer = os.getenv("OIDC_ISSUER", "").rstrip("/")
@@ -79,6 +81,18 @@ class Settings:
     # Pull mode: the server calls the probe on this address (host:port), with this secret.
     probe_listen = os.getenv("PROBE_LISTEN", "")
     probe_pull_secret = os.getenv("PROBE_PULL_SECRET", "")
+
+    # Log out after this many minutes without a request (0 = only the 12-hour session limit).
+    session_idle_minutes = int(os.getenv("SESSION_IDLE_MINUTES", "0"))
+    # Local users must set up two-factor login (authenticator app or passkey) before using the app.
+    require_two_factor = _bool("REQUIRE_TWO_FACTOR", False)
+    # The MCP endpoint at /mcp for AI assistants (docs/mcp.md).
+    mcp_enabled = _bool("MCP_ENABLED", False)
+    # Refuse monitor targets and webhook URLs on private and loopback addresses too (link-local,
+    # e.g. cloud metadata at 169.254.169.254, is always refused). For shared or public installs.
+    block_private_targets = _bool("BLOCK_PRIVATE_TARGETS", False)
+    # Largest request body accepted (MB). The CSV import has its own, smaller limit.
+    max_body_mb = int(os.getenv("MAX_BODY_MB", "10"))
 
     @property
     def oidc_enabled(self) -> bool:

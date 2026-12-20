@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ _("Security") }} · Ping Observe{% endblock %}
+{% block content %}
+{% call ui.page_header(_("Security"), _("How you log in, and where you are logged in.")) %}
+  <a class="btn" href="/account">{{ _("Account") }}</a>
+{% endcall %}
+
+{% if settings.require_two_factor and user.auth_source == 'local' and not (user.totp_secret or user.has_passkey) %}
+<div class="flash flash-info" role="status">{{ _("Two-factor login is required here. Set up an authenticator app or a passkey to continue.") }}</div>
+{% endif %}
+
+{% if new_codes %}
+{% call ui.secret(_("Recovery codes – save them somewhere safe now, they can't be shown again. Each one logs you in once if you lose your phone or passkey."), new_codes|join('\n'), id="recovery-codes", title=_("Recovery codes"), rows=10) %}{% endcall %}
+{% endif %}
+
+{% if user.auth_source != 'local' %}
+<div class="card"><p class="muted">{{ _("You log in with single sign-on: two-factor login and passkeys are set up at your provider.") }}</p></div>
+{% else %}
+<div class="grid2">
+  <div class="card stack">
+    <h2>{{ _("Authenticator app") }}</h2>
+    {% if user.totp_secret %}
+      <p>{{ ui.badge('ok', _('On')) }} {{ _("After your password you're asked for the 6-digit code from the app.") }}</p>
+      <form method="post" action="/account/totp/disable" class="stack">
+        <label>{{ _("Current password") }} <input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="form-actions"><button class="btn danger" data-confirm="{{ _('Stop using the authenticator app to log in?') }}">{{ _("Turn off") }}</button></div>
+      </form>
+    {% elif totp_setup %}
+      <p>{{ _("Scan this with an authenticator app (such as Google Authenticator, Microsoft Authenticator, 1Password or Bitwarden), then type the code it shows.") }}</p>
+      <div class="qr">{{ qr|safe }}</div>
+      <details><summary class="small">{{ _("Can't scan? Type this key instead") }}</summary><code class="mono">{{ totp_setup }}</code></details>
+      <form method="post" action="/account/totp" class="inline-form wrap">
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="123456" autofocus>
+        <button class="btn primary">{{ _("Turn on") }}</button>
+      </form>
+      <form method="post" action="/account/totp/cancel"><button class="btn small">{{ _("Cancel") }}</button></form>
+    {% else %}
+      <p class="muted">{{ _("A code from an app on your phone, after your password. Someone who learns your password still can't log in.") }}</p>
+      <form method="post" action="/account/totp/start"><button class="btn primary">{{ _("Set up") }}</button></form>
+    {% endif %}
+  </div>
+
+  <div class="card stack">
+    <h2>{{ _("Passkeys") }}</h2>
+    <p class="muted">{{ _("Log in with your fingerprint, face or device PIN instead of a password, on this device or with your phone.") }}</p>
+    {% if passkeys %}
+    <table class="table">
+      <tbody>
+      {% for p in passkeys %}
+        <tr>
+          <td>{{ p.name }}</td>
+          <td class="muted small">{{ _("added {time}", time=p.created_at|dt('%Y-%m-%d')) }} · {{ _("used {ago}", ago=p.last_used|ago) if p.last_used else _("not used yet") }}</td>
+          <td class="right">{{ ui.post_button('/account/passkeys/' ~ p.id ~ '/delete', _("Remove"), confirm=_("Remove this passkey? It can no longer be used to log in."), class='small danger') }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <form class="inline-form wrap" data-passkey-register data-error="{{ _('The passkey could not be added.') }}">
+      <input name="name" maxlength="60" placeholder="{{ _('Name, e.g. Work laptop') }}" class="grow">
+      <button class="btn {{ 'primary' if not passkeys }}">{{ _("Add a passkey") }}</button>
+    </form>
+    <p class="hint" data-passkey-unsupported hidden>{{ _("This browser can't use passkeys.") }}</p>
+  </div>
+
+  {% if user.totp_secret or user.has_passkey %}
+  <div class="card stack">
+    <h2>{{ _("Recovery codes") }}</h2>
+    <p>{{ _("{n} unused. Each logs you in once in place of a code, if you lose your phone or passkey.", n=codes_left) }}</p>
+    <div class="form-actions">{{ ui.post_button('/account/recovery', _("Make new codes"), confirm=_("Make new recovery codes? The old ones stop working."), class='') }}</div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card stack">
+  <h2>{{ _("Sessions") }}</h2>
+  <p class="muted">
+    {%- if settings.session_idle_minutes %}{{ _("You are logged out after {n} minutes without activity, and after 12 hours in any case.", n=settings.session_idle_minutes) }}
+    {%- else %}{{ _("A login lasts 12 hours.") }}{% endif %}
+    {{ _("Changing your password logs out your other sessions.") }}</p>
+  <div class="form-actions">{{ ui.post_button('/account/logout-everywhere', _("Log out everywhere else"), confirm=_("Log out every other browser and device where you are logged in?"), class='') }}</div>
+</div>
+{% endblock %}

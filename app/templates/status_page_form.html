@@ -22,17 +22,18 @@
 
   <fieldset data-repeater>
     <legend>{{ _("Rows") }}</legend>
-    <p class="hint">{{ _("Each row is one monitor, or every continuous monitor with a tag shown as one row (down if all are down, degraded if some are). Rows with the same group name are shown together, in this order.") }}</p>
+    <p class="hint">{{ _("Each row is one monitor, or every continuous monitor with a tag or on a host shown as one row (down if all are down, degraded if some are). Rows with the same group name are shown together, in this order.") }}</p>
     <table class="table compact entries">
-      <thead><tr><th>{{ _("Group") }}</th><th>{{ _("Shows") }}</th><th>{{ _("Monitor or tag") }}</th><th>{{ _("Public name") }}</th><th></th></tr></thead>
+      <thead><tr><th>{{ _("Group") }}</th><th>{{ _("Shows") }}</th><th>{{ _("Monitor, tag or host") }}</th><th>{{ _("Public name") }}</th><th></th></tr></thead>
       <tbody id="entries" data-repeater-body>
-      {% for e in entries %}{% set kind = 'tag' if e.tag else 'monitor' %}
+      {% for e in entries %}{% set kind = 'tag' if e.tag else ('host' if e.host_id else 'monitor') %}
         <tr data-show-scope>
           <td><input name="entry_group" value="{{ e.group_name }}" list="group-names" placeholder="{{ _('e.g. Core network') }}"></td>
-          <td><select name="entry_kind"><option value="monitor" {{ 'selected' if kind == 'monitor' }}>{{ _("monitor") }}</option><option value="tag" {{ 'selected' if kind == 'tag' }}>{{ _("tag") }}</option></select></td>
+          <td><select name="entry_kind"><option value="monitor" {{ 'selected' if kind == 'monitor' }}>{{ _("monitor") }}</option><option value="tag" {{ 'selected' if kind == 'tag' }}>{{ _("tag") }}</option>{% if hosts %}<option value="host" {{ 'selected' if kind == 'host' }}>{{ _("host") }}</option>{% endif %}</select></td>
           <td>
             <select name="entry_monitor" data-show-when="entry_kind=monitor" data-show-keep data-suggest="entry_name">{% for m in monitors %}<option value="{{ m.id }}" {{ 'selected' if m.id == e.monitor_id }}>{{ m.name }}</option>{% endfor %}</select>
             <input name="entry_tag" data-show-when="entry_kind=tag" data-show-keep value="{{ e.tag or '' }}" list="tag-names" placeholder="core">
+            {% if hosts %}<select name="entry_host" data-show-when="entry_kind=host" data-show-keep data-suggest="entry_name">{% for h in hosts %}<option value="{{ h.id }}" {{ 'selected' if h.id == e.host_id }}>{{ h.name }}</option>{% endfor %}</select>{% endif %}
           </td>
           <td><input name="entry_name" value="{{ e.public_name }}" required></td>
           <td class="nowrap"><button type="button" class="btn small" data-move="-1" title="{{ _('Up') }}">↑</button><button type="button" class="btn small" data-move="1" title="{{ _('Down') }}">↓</button><button type="button" class="btn small danger" data-remove title="{{ _('Remove') }}">✕</button></td>
@@ -43,10 +44,11 @@
     <template id="entry-row" data-repeater-row>
       <tr data-show-scope>
         <td><input name="entry_group" list="group-names" placeholder="{{ _('e.g. Core network') }}"></td>
-        <td><select name="entry_kind"><option value="monitor">{{ _("monitor") }}</option><option value="tag">{{ _("tag") }}</option></select></td>
+        <td><select name="entry_kind"><option value="monitor">{{ _("monitor") }}</option><option value="tag">{{ _("tag") }}</option>{% if hosts %}<option value="host">{{ _("host") }}</option>{% endif %}</select></td>
         <td>
           <select name="entry_monitor" data-show-when="entry_kind=monitor" data-show-keep data-suggest="entry_name">{% for m in monitors %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select>
           <input name="entry_tag" data-show-when="entry_kind=tag" data-show-keep list="tag-names" placeholder="core">
+          {% if hosts %}<select name="entry_host" data-show-when="entry_kind=host" data-show-keep data-suggest="entry_name">{% for h in hosts %}<option value="{{ h.id }}">{{ h.name }}</option>{% endfor %}</select>{% endif %}
         </td>
         <td><input name="entry_name" required></td>
         <td class="nowrap"><button type="button" class="btn small" data-move="-1">↑</button><button type="button" class="btn small" data-move="1">↓</button><button type="button" class="btn small danger" data-remove>✕</button></td>

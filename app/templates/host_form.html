@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block title %}{{ _("Add host") if is_new else _("Edit host") }} · Ping Observe{% endblock %}
+{% block content %}
+{% call ui.page_header(_("Add host") if is_new else _("Edit host"), _("One machine or device with several checks. Each check keeps its own thresholds, alerts and graph.") if is_new else None) %}
+  {% if not is_new %}<a class="btn" href="/hosts/{{ h.id }}">{{ _("Cancel") }}</a>{% endif %}
+{% endcall %}
+
+<form method="post" class="card form-grid">
+  <fieldset>
+    <legend>{{ _("Host") }}</legend>
+    <div class="row2">
+      <label>{{ _("Name") }} <input name="name" value="{{ h.name }}" required placeholder="{{ _('e.g. Core router') }}"></label>
+      <label>{{ _("Host or IP") }} <input name="address" value="{{ h.address }}" class="mono" required placeholder="192.0.2.1 / router.example.net"></label>
+    </div>
+    {% if not is_new %}<p class="hint">{{ _("A new address is used by every check that measures the host. HTTP checks keep their own URL.") }}</p>{% endif %}
+    <label>{{ _("Tags") }} <input name="tags" value="{{ (h.tags or [])|join(', ') }}" placeholder="core, pop:rvk"></label>
+    {% if is_new %}<p class="hint">{{ _("The checks made now get these tags too.") }}</p>{% endif %}
+    <label>{{ _("Notes") }} <textarea name="notes" rows="2">{{ h.notes }}</textarea></label>
+  </fieldset>
+
+  {% if is_new %}
+  <fieldset>
+    <legend>{{ _("Checks") }}</legend>
+    <label class="check"><input type="checkbox" name="check_ping" {{ 'checked' if checks.ping }}> {{ _("Ping: latency and loss") }}</label>
+    <label>{{ _("TCP ports") }} <input name="check_ports" value="{{ checks.ports }}" class="mono" placeholder="22, 443"></label>
+    <label class="check"><input type="checkbox" name="check_https" {{ 'checked' if checks.https }}> {{ _("HTTPS: the web page at https://<address>/ (change the URL afterwards if it needs a name)") }}</label>
+    <label class="check"><input type="checkbox" name="check_certificate" {{ 'checked' if checks.certificate }}> {{ _("Certificate on port 443: warns before it expires") }}</label>
+    <p class="hint">{{ _("Checks get the default settings and alert by email to you. Change any of them afterwards, or add more on the host's page.") }}</p>
+  </fieldset>
+  {% endif %}
+  <div class="form-actions"><button class="btn primary">{{ _("Add host") if is_new else _("Save changes") }}</button></div>
+</form>
+{% endblock %}

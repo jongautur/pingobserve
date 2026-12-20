@@ -3,6 +3,7 @@
 {% block title %}{{ _("Monitors") }} · Ping Observe{% endblock %}
 {% block content %}
 {% call ui.page_header(_("Monitors")) %}
+  <a class="btn" href="/hosts/new">+ {{ _("Add host") }}</a>
   <a class="btn primary" href="/monitors/new">+ {{ _("New monitor") }}</a>
 {% endcall %}
 
@@ -35,10 +36,12 @@
       <option value="mute">{{ _("Mute for 1 hour") }}</option>
       <option value="unmute">{{ _("Unmute") }}</option>
       <option value="add_tag">{{ _("Add tag…") }}</option>
+      {% if hosts %}<option value="host">{{ _("Put on host…") }}</option>{% endif %}
       <option value="remove_tag">{{ _("Remove tag…") }}</option>
       <option value="delete" data-confirm="{{ _('Delete the selected monitors and all their data?') }}">{{ _("Delete") }}</option>
     </select>
     <input name="tag" id="bulk-tag" placeholder="{{ _('tag') }}" data-show-when="action=add_tag,remove_tag">
+    {% if hosts %}<select name="host_id" data-show-when="action=host"><option value="">{{ _("No host (standalone)") }}</option>{% for h in hosts %}<option value="{{ h.id }}">{{ h.name }}</option>{% endfor %}</select>{% endif %}
     <input type="hidden" name="for" value="60">
     <button class="btn small primary">{{ _("Apply") }}</button>
   </div>

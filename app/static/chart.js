@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SmokePing-style graph: grey "smoke" bands for the RTT spread, a median line,
 // and packet loss as red bars on a 0–100% right-hand axis.
-// Mounts on every #chart element, including ones htmx swaps in later (monitor tabs).
+// Mounts on every #chart element and every [data-chart] (several small graphs on a host page),
+// including ones htmx swaps in later (monitor tabs). Range and location buttons and the stats are
+// looked up in the nearest [data-chart-scope], or the page.
 (function () {
 function mount(el) {
   if (el.dataset.mounted) return;
   el.dataset.mounted = '1';
   const mid = el.dataset.monitor;
   const seriesUrl = el.dataset.seriesUrl || `/api/monitors/${mid}/series`;
-  const statsEl = document.getElementById('stats');
+  const scope = el.closest('[data-chart-scope]') || document;
+  const statsEl = scope.querySelector('#stats');
+  const height = Number(el.dataset.height) || 340;
   const t = JSON.parse(el.dataset.i18n || '{}');
   const tr = (k, fallback) => t[k] || fallback;
   const css = getComputedStyle(document.documentElement);
@@ -37,7 +41,7 @@ function mount(el) {
     const axis = { stroke: c('--muted'), grid: { stroke: c('--grid'), width: 1 }, ticks: { stroke: c('--grid') } };
     const opts = {
       width: el.clientWidth,
-      height: 340,
+      height,
       cursor: { drag: { x: true, y: false } },
       scales: {
         x: { time: true, range: [j.start, j.end] },
@@ -63,7 +67,7 @@ function mount(el) {
         { ...axis, label: 'ms', size: 60 },
         { ...axis, scale: 'loss', side: 1, label: 'loss %', grid: { show: false }, size: 50 },
       ],
-      legend: { live: true },
+      legend: { live: true, show: height >= 200 },
       hooks: {
         // Shade maintenance periods behind the data.
         drawClear: [u => {
@@ -85,6 +89,7 @@ function mount(el) {
   }
 
   function renderStats(j) {
+    if (!statsEl) return;
     const s = j.stats || {};
     const f = v => v == null ? '–' : v.toFixed(1) + ' ms';
     const lossTxt = s.avg_loss == null ? '–' : s.avg_loss.toFixed(2) + ' %';
@@ -120,7 +125,7 @@ function mount(el) {
   const OVERLAY_COLORS = ['#22c55e', '#60a5fa', '#f59e0b', '#e879f9', '#2dd4bf', '#f87171', '#a3e635', '#c084fc'];
 
   async function loadOverlay() {
-    const buttons = [...document.querySelectorAll('#probes button')].filter(b => b.dataset.probe !== 'all');
+    const buttons = [...scope.querySelectorAll('#probes button')].filter(b => b.dataset.probe !== 'all');
     const results = await Promise.all(buttons.map(async b => {
       const res = await fetch(`${seriesUrl}?range=${encodeURIComponent(range)}&probe=${b.dataset.probe}`);
       if (res.status === 401) { location.href = '/login'; return null; }
@@ -135,7 +140,7 @@ function mount(el) {
     const axis = { stroke: c('--muted'), grid: { stroke: c('--grid'), width: 1 }, ticks: { stroke: c('--grid') } };
     const opts = {
       width: el.clientWidth,
-      height: 340,
+      height,
       cursor: { drag: { x: true, y: false } },
       scales: { x: { time: true, range: [first.start, first.end] }, y: { range: () => [0, top * 1.4] } },
       series: [{}, ...ok.map((r, i) => ({
@@ -148,7 +153,7 @@ function mount(el) {
     if (plot) plot.destroy();
     plot = new uPlot(opts, data, el);
     const f = v => v == null ? '–' : v.toFixed(1) + ' ms';
-    statsEl.replaceChildren(...ok.map(r => {
+    if (statsEl) statsEl.replaceChildren(...ok.map(r => {
       const div = document.createElement('div');
       const label = document.createElement('span');
       const val = document.createElement('b');
@@ -162,17 +167,17 @@ function mount(el) {
 
   function select(r) {
     range = r;
-    document.querySelectorAll('#ranges button').forEach(b => b.classList.toggle('on', b.dataset.range === r));
+    scope.querySelectorAll('#ranges button').forEach(b => b.classList.toggle('on', b.dataset.range === r));
     load();
   }
 
-  document.querySelectorAll('#ranges button').forEach(b => b.addEventListener('click', () => select(b.dataset.range)));
-  document.querySelectorAll('#probes button').forEach(b => b.addEventListener('click', () => {
+  scope.querySelectorAll('#ranges button').forEach(b => b.addEventListener('click', () => select(b.dataset.range)));
+  scope.querySelectorAll('#probes button').forEach(b => b.addEventListener('click', () => {
     probe = b.dataset.probe;
-    document.querySelectorAll('#probes button').forEach(x => x.classList.toggle('on', x === b));
+    scope.querySelectorAll('#probes button').forEach(x => x.classList.toggle('on', x === b));
     load();
   }));
-  const onResize = () => plot && el.isConnected && plot.setSize({ width: el.clientWidth, height: 340 });
+  const onResize = () => plot && el.isConnected && plot.setSize({ width: el.clientWidth, height });
   window.addEventListener('resize', onResize);
   select(range);
   const timer = setInterval(() => {
@@ -182,8 +187,8 @@ function mount(el) {
 }
 
 const mountAll = (root) => {
-  if (root.id === 'chart') mount(root);
-  if (root.querySelectorAll) root.querySelectorAll('#chart').forEach(mount);
+  if (root.matches && root.matches('#chart, [data-chart]')) mount(root);
+  if (root.querySelectorAll) root.querySelectorAll('#chart, [data-chart]').forEach(mount);
 };
 mountAll(document);
 document.addEventListener('htmx:load', (e) => mountAll(e.target));

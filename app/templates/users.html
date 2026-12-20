@@ -12,7 +12,7 @@
       <tr class="{{ 'row-disabled' if u.disabled }}">
         <td>{{ u.username }}{% if u.disabled %} <span class="badge b-paused">{{ _("disabled") }}</span>{% endif %}{% if u.id == user.id %} <span class="muted">({{ _("you") }})</span>{% endif %}</td>
         <td>{{ u.email or '–' }}</td>
-        <td>{{ 'SSO' if u.auth_source == 'oidc' else _('local') }}{% if u.must_change_password %} <span class="muted">· {{ _("temporary password") }}</span>{% endif %}</td>
+        <td>{{ 'SSO' if u.auth_source == 'oidc' else _('local') }}{% if u.must_change_password %} <span class="muted">· {{ _("temporary password") }}</span>{% endif %}{% if u.totp_secret or u.passkeys %} <span class="badge b-ok" title="{{ _('Two-factor login is on') }}">2FA</span>{% endif %}</td>
         <td>{{ _('admin') if u.is_admin else _('user') }}</td>
         <td class="muted">{{ u.last_login|ago }}</td>
         <td class="right nowrap">
@@ -21,6 +21,9 @@
             {{ ui.post_button('/users/' ~ (u.id) ~ '/admin', (_("Remove admin") if u.is_admin else _("Make admin"))) }}
             {% if u.auth_source == 'local' %}
               {{ ui.post_button('/users/' ~ (u.id) ~ '/reset', (_("Reset password"))) }}
+              {% if u.totp_secret or u.passkeys %}
+              {{ ui.post_button('/users/' ~ (u.id) ~ '/two-factor/reset', _("Turn off 2FA"), confirm=_("Turn off two-factor login for this user? Their authenticator app, passkeys and recovery codes are removed.")) }}
+              {% endif %}
             {% endif %}
             {{ ui.post_button('/users/' ~ (u.id) ~ '/delete', (_("Delete")), confirm=(_('Delete this SSO user? They will be created again the next time they log in – use Disable to block them.') if u.auth_source == 'oidc' else _('Delete this user?')), class='small danger') }}
           {% endif %}

@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from . import audit, db
+from . import db
 from . import series as graph_data
 from .config import settings
 from .i18n import _
@@ -66,29 +66,33 @@ def resolve(token: str, count_view: bool = False) -> tuple[dict, dict]:
 # --------------------------------------------------------------------------- #
 @router.post("/monitors/{mid}/share")
 async def share_create(request: Request, mid: int, user: dict = Depends(current_user)):
+    from .services import NotFound
+    from .services import share_links as service
+
     form = await request.form()
     period = form.get("period") if form.get("period") in PERIODS else "live"
     days = int(form.get("days")) if (form.get("days") or "").isdigit() and int(form.get("days")) in EXPIRY_DAYS else 7
-    with db.conn() as c:
-        m = c.execute("SELECT * FROM monitors WHERE id = %s", (mid,)).fetchone()
-        if not m:
-            raise HTTPException(404, "Monitor not found")
-        url = create(c, m, period, days, form.get("show_target") == "on", (form.get("note") or "").strip(), user["id"])
+    try:
+        with db.conn() as c:
+            url = service.create(c, user, mid, period, days, form.get("show_target") == "on", form.get("note") or "")
+    except NotFound:
+        raise HTTPException(404, "Monitor not found") from None
     request.session["new_share_link"] = url  # shown once, on the monitor page
-    audit.log(user, "create", "share_link", mid, m["name"])
     flash(request, _("Share link created. Copy it now: it can't be shown again."), "success")
     return RedirectResponse(f"/monitors/{mid}?tab=sharing", status_code=303)
 
 
 @router.post("/monitors/{mid}/share/{lid}/revoke")
 def share_revoke(request: Request, mid: int, lid: int, user: dict = Depends(current_user)):
-    with db.conn() as c:
-        c.execute(
-            "UPDATE share_links SET revoked_at = now() WHERE id = %s AND monitor_id = %s AND revoked_at IS NULL",
-            (lid, mid),
-        )
-    audit.log(user, "revoke", "share_link", lid)
-    flash(request, _("Share link revoked."), "success")
+    from .services import NotFound
+    from .services import share_links as service
+
+    try:
+        with db.conn() as c:
+            service.revoke(c, user, mid, lid)
+        flash(request, _("Share link revoked."), "success")
+    except NotFound:
+        pass
     return RedirectResponse(f"/monitors/{mid}?tab=sharing", status_code=303)
 
 

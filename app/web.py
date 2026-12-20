@@ -2,6 +2,7 @@
 """Shared web helpers: templates, current-user dependency, flash messages."""
 
 import hashlib
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,17 +33,47 @@ class MustChangePassword(Exception):
     pass
 
 
+class MustSetUpTwoFactor(Exception):
+    """REQUIRE_TWO_FACTOR is on and this local user has neither an authenticator app nor a passkey."""
+
+
+# Pages a user who must set up two-factor login can still use.
+TWO_FACTOR_SETUP_PATHS = ("/account/security", "/account/totp", "/account/passkeys", "/account/recovery")
+SEEN_EVERY = 60  # seconds: how often the idle timer in the session is refreshed
+
+
 def current_user(request: Request) -> dict:
     uid = request.session.get("uid")
     if not uid:
         raise LoginRequired()
     with db.conn() as c:
-        user = c.execute("SELECT * FROM users WHERE id = %s", (uid,)).fetchone()
-    if not user or user["disabled"]:
+        user = c.execute(
+            """SELECT u.*, EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) AS has_passkey
+               FROM users u WHERE id = %s""",
+            (uid,),
+        ).fetchone()
+    # A session from before "log out everywhere" (or a password change) has an older generation.
+    if not user or user["disabled"] or request.session.get("epoch", 0) != user["session_epoch"]:
         request.session.clear()
         raise LoginRequired()
-    if user["must_change_password"] and request.url.path != "/account/password":
+    now = int(time.time())
+    seen = request.session.get("seen", now)
+    if settings.session_idle_minutes and now - seen > settings.session_idle_minutes * 60:
+        request.session.clear()
+        flash(request, _("You were logged out after {n} minutes without activity.", n=settings.session_idle_minutes))
+        raise LoginRequired()
+    if now - seen >= SEEN_EVERY or "seen" not in request.session:
+        request.session["seen"] = now
+    path = request.url.path
+    if user["must_change_password"] and path != "/account/password":
         raise MustChangePassword()
+    if (
+        settings.require_two_factor
+        and user["auth_source"] == "local"
+        and not (user["totp_secret"] or user["has_passkey"])
+        and not path.startswith(TWO_FACTOR_SETUP_PATHS)
+    ):
+        raise MustSetUpTwoFactor()
     return user
 
 

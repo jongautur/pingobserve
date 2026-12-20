@@ -3,6 +3,57 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased (0.6)
+
+### Added
+- **MCP server** at `/mcp` (off unless `MCP_ENABLED=true`) for Claude and other AI assistants, authenticated
+  with API tokens. Read tools: status, monitors, hosts, graph summaries over any range, events, MTR paths,
+  maintenance and probes; write tools (write tokens): acknowledge, mute, plan maintenance, quick watch and
+  create monitor. They use the same services as the web interface and API, and changes are audited. See
+  docs/mcp.md. New dependency: `mcp` (the official SDK).
+- **Hosts: several checks on one machine.** "Add host" makes a host with ping, TCP ports, an HTTPS check and
+  the certificate in one go. Its checks measure the host's address (HTTP checks keep their own URL), and a new
+  address moves them all. The monitor list shows each host's checks under it, with the worst state on the host
+  row; the host page shows every check's graph and the recent events together. Each check keeps its own
+  thresholds and alerts. Hosts can be muted at once, maintenance windows and status page rows can cover a
+  whole host, existing monitors can be put on a host (bulk action or the monitor form), and deleting a host
+  keeps its checks unless asked. In the API: `/api/v1/hosts`, `host_id` on monitors, maintenance `host_ids`
+  and status page rows with `host_id`. Database migration 0009.
+- **The JSON API covers what the web interface does**: acknowledge, pause and resume, bulk actions, new push
+  URLs, MTR paths, recent events of all monitors, quick watches, share links, maintenance windows, status pages
+  and incidents, and for admin tokens probes, channels, users and the audit log. Lists take `limit` and
+  `offset` and return the total in `X-Total-Count`; the monitor list has the same filters as the web page
+  (`tag`, `state`, `q`). See docs/api.md, whose endpoint list is now generated from the OpenAPI description.
+- **Two-factor login** for local users, on the new **Account → Security** page: an authenticator app (with a QR
+  code) and passkeys, which can also log in without a password. Ten one-time recovery codes come with the first
+  one. `REQUIRE_TWO_FACTOR=true` makes it mandatory; admins can turn it off for a user who lost their phone.
+- **Login rate limiting**: 5 failures per username or 20 per address within an hour lock logins for 1 minute,
+  then 2, 4 … up to an hour. Lockouts are in the audit log.
+- **Sessions**: "Log out everywhere else"; a password change or reset ends the other sessions; optional
+  `SESSION_IDLE_MINUTES`.
+- **Internal addresses**: link-local addresses (cloud metadata) are never reached by HTTP, TCP, TLS or DNS checks
+  or webhooks; `BLOCK_PRIVATE_TARGETS=true` also refuses private and loopback addresses.
+- README section for AI agents, pointing to AI-Setup.md; AI-Setup.md explains every new setting.
+- **Admin scope for API tokens**, for channels, probes, users, status pages and the audit log. An admin token
+  acts as admin only while the person who made it is an admin.
+
+### Changed
+- **Safer defaults** (from an outside security review): no more admin/admin, since an empty
+  `DEFAULT_ADMIN_PASSWORD` means a random password printed once in the log; with an `https://` `BASE_URL` the
+  web role refuses to start without `SECRET_KEY`, and `SECURE_COOKIES` defaults to on; requests over
+  `MAX_BODY_MB` (10) get 413; the probe's buffer files are readable by its user only.
+- TimescaleDB is pinned to `2.32.3-pg17` (what `latest-pg17` is today); Dependabot watches pip, Docker images and
+  GitHub Actions.
+- New dependencies: `webauthn` (passkeys) and `segno` (QR codes). Database migration 0008.
+- **One set of rules for web and API** (`app/services/`). Through the API, creating and changing a monitor now
+  saves its channels and returns a push monitor's URL, changing its target resets its state, and deleting it
+  also removes its MTR hops, as the web form always did.
+- API errors have one shape: `{"detail": "…", "errors": ["…"]}`, also for malformed requests and scope errors.
+- The audit log records quick watches, new push URLs, and what changed in maintenance windows, channels and
+  probes (never a channel's webhook secret).
+- Renaming a probe to a name another probe has is refused; resetting the password of a single sign-on user
+  says why it can't be done; a new user's email must contain @.
+
 ## 0.5.2 – 2026-12-19
 
 ### Added

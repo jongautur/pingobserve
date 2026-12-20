@@ -12,6 +12,7 @@
       {% if m.mode == 'scheduled' %} · {{ _("window") }} {{ m.starts_at|dt }} → {{ m.ends_at|dt }}{% endif %}
       {% if m.state_since and p in ['ok','alert'] %} · {{ _("{state} since {ago}", state=phase_labels[p], ago=m.state_since|ago) }}{% endif %}
     </div>
+    {% if host %}<div class="status-line">{{ _("Check on host") }} <a href="/hosts/{{ host.id }}"><b>{{ host.name }}</b></a></div>{% endif %}
     {% if m.tags %}<div class="status-line">{% for t in m.tags %}<a class="tag" href="/?tag={{ t|urlencode }}">{{ t }}</a>{% endfor %}</div>{% endif %}
     <div class="status-line">
       {% if window %}<span class="pill warn">🛠 {{ _("Maintenance: {reason}", reason=window.reason) }}</span>{% endif %}

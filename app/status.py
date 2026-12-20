@@ -10,7 +10,6 @@ it comes from the hourly and daily rollups, so a page is cheap however long the 
 are cached for CACHE_SECONDS so a busy public page doesn't load the database.
 """
 
-import re
 import time
 from datetime import UTC, datetime, timedelta
 from html import escape
@@ -18,22 +17,16 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from . import audit, db, maintenance
+from . import db, maintenance
 from .config import settings
-from .i18n import N_, _
+from .i18n import _
+from .services import Invalid, NotFound, ServiceError
+from .services import status_pages as service
 from .web import admin_user, current_user, flash, render, templates
 
 CACHE_SECONDS = 30
 DAYS = 90
-SEVERITIES = {"info": N_("Information"), "minor": N_("Minor"), "major": N_("Major")}
-UPDATE_STATUSES = {
-    "investigating": N_("Investigating"),
-    "identified": N_("Identified"),
-    "monitoring": N_("Monitoring"),
-    "update": N_("Update"),
-    "resolved": N_("Resolved"),
-}
-SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SEVERITIES, UPDATE_STATUSES, SLUG = service.SEVERITIES, service.UPDATE_STATUSES, service.SLUG
 
 _cache: dict[int, tuple[float, dict]] = {}
 
@@ -77,10 +70,11 @@ def compute(c, page: dict) -> dict:
     ).fetchall()
     tags = sorted({e["tag"] for e in entries if e["tag"]})
     ids = [e["monitor_id"] for e in entries if e["monitor_id"]]
+    host_ids = [e["host_id"] for e in entries if e["host_id"]]
     monitors = c.execute(
         """SELECT * FROM monitors
-           WHERE id = ANY(%s) OR (mode = 'continuous' AND tags && %s::text[])""",
-        (ids, tags),
+           WHERE id = ANY(%s) OR (mode = 'continuous' AND (tags && %s::text[] OR host_id = ANY(%s)))""",
+        (ids, tags, host_ids),
     ).fetchall()
     by_id = {m["id"]: m for m in monitors}
     windows = maintenance.load(c)
@@ -111,6 +105,8 @@ def compute(c, page: dict) -> dict:
     for e in entries:
         members = (
             [by_id[e["monitor_id"]]] if e["monitor_id"] in by_id
+            else [m for m in monitors if e["host_id"] and m["host_id"] == e["host_id"] and m["mode"] == "continuous"]
+            if e["host_id"]
             else [m for m in monitors if e["tag"] and e["tag"] in m["tags"] and m["mode"] == "continuous"]
         )  # fmt: skip
         mids = {m["id"] for m in members}
@@ -346,16 +342,16 @@ def status_page(request: Request, slug: str):
 # Managing pages (admins) and incidents (any logged-in user)
 # --------------------------------------------------------------------------- #
 def _get(pid: int) -> dict:
-    with db.conn() as c:
-        page = c.execute("SELECT * FROM status_pages WHERE id = %s", (pid,)).fetchone()
-    if not page:
-        raise HTTPException(404, "No such status page")
-    return page
+    try:
+        with db.conn() as c:
+            return service.get(c, pid)
+    except NotFound:
+        raise HTTPException(404, "No such status page") from None
 
 
-def _touch(c, pid: int) -> None:
-    """Changes show at once: the cache is keyed on updated_at."""
-    c.execute("UPDATE status_pages SET updated_at = now() WHERE id = %s", (pid,))
+def _flash(request: Request, exc: ServiceError) -> None:
+    for e in exc.errors:
+        flash(request, e, "error")
 
 
 @router.get("/status-pages")
@@ -371,58 +367,14 @@ def pages_list(request: Request, user: dict = Depends(current_user)):
     return render(request, "status_pages.html", user, pages=pages)
 
 
-def parse_page_form(form) -> tuple[dict, list[dict], list[str]]:
-    errors = []
-    d = {
-        "slug": (form.get("slug") or "").strip().lower(),
-        "title": (form.get("title") or "").strip(),
-        "description": (form.get("description") or "").strip(),
-        "logo_url": (form.get("logo_url") or "").strip(),
-        "public": form.get("public") == "on",
-        "show_latency": form.get("show_latency") == "on",
-    }
-    if not SLUG.match(d["slug"]):
-        errors.append(_("The address may use a–z, 0–9 and dashes, and must start with a letter or digit."))
-    if not d["title"]:
-        errors.append(_("Give the page a title."))
-    if d["logo_url"] and not d["logo_url"].startswith(("https://", "http://", "/")):
-        errors.append(_("The logo must be an http(s) URL."))
-    entries = []
-    kinds, groups = form.getlist("entry_kind"), form.getlist("entry_group")
-    monitors, tags, names = form.getlist("entry_monitor"), form.getlist("entry_tag"), form.getlist("entry_name")
-    for i, kind in enumerate(kinds):
-        group = groups[i].strip() if i < len(groups) else ""
-        name = names[i].strip() if i < len(names) else ""
-        if kind == "monitor" and i < len(monitors) and monitors[i].isdigit():
-            entries.append({"group_name": group, "monitor_id": int(monitors[i]), "tag": None, "public_name": name})
-        elif kind == "tag" and i < len(tags) and tags[i].strip():
-            entries.append(
-                {"group_name": group, "monitor_id": None, "tag": tags[i].strip().lower(), "public_name": name}
-            )
-    for e in entries:
-        if not e["public_name"]:
-            errors.append(_("Every row needs a public name: targets are never shown on a status page."))
-            break
-    return d, entries, errors
-
-
 def _form(request, user, page, entries, is_new, status_code=200, incidents=()):
     with db.conn() as c:
         monitors = c.execute("SELECT id, name, tags FROM monitors WHERE mode = 'continuous' ORDER BY name").fetchall()
+        hosts = c.execute("SELECT id, name FROM hosts ORDER BY name").fetchall()
     tags = sorted({t for m in monitors for t in m["tags"]})
-    return render(request, "status_page_form.html", user, page=page, entries=entries, monitors=monitors,
+    return render(request, "status_page_form.html", user, page=page, entries=entries, monitors=monitors, hosts=hosts,
                   tags=tags, is_new=is_new, status_code=status_code, incidents=incidents,
                   severities=SEVERITIES, update_statuses=UPDATE_STATUSES)  # fmt: skip
-
-
-def _save_entries(c, pid: int, entries: list[dict]) -> None:
-    c.execute("DELETE FROM status_entries WHERE page_id = %s", (pid,))
-    for pos, e in enumerate(entries):
-        c.execute(
-            """INSERT INTO status_entries (page_id, group_name, position, monitor_id, tag, public_name)
-               SELECT %s, %s, %s, %s, %s, %s WHERE %s::int IS NULL OR EXISTS (SELECT 1 FROM monitors WHERE id = %s)""",
-            (pid, e["group_name"], pos, e["monitor_id"], e["tag"], e["public_name"], e["monitor_id"], e["monitor_id"]),
-        )
 
 
 @router.get("/status-pages/new")
@@ -433,41 +385,23 @@ def page_new(request: Request, user: dict = Depends(admin_user)):
 
 @router.post("/status-pages/new")
 async def page_create(request: Request, user: dict = Depends(admin_user)):
-    d, entries, errors = parse_page_form(await request.form())
-    with db.conn() as c:
-        if not errors and c.execute("SELECT 1 FROM status_pages WHERE slug = %s", (d["slug"],)).fetchone():
-            errors.append(_("That address is taken."))
-        if errors:
-            for e in errors:
-                flash(request, e, "error")
-            return _form(request, user, d, entries, True, status_code=400)
-        with c.transaction():
-            pid = c.execute(
-                """INSERT INTO status_pages (slug, title, description, logo_url, public, show_latency)
-                   VALUES (%(slug)s, %(title)s, %(description)s, %(logo_url)s, %(public)s, %(show_latency)s)
-                   RETURNING id""",
-                d,
-            ).fetchone()["id"]
-            _save_entries(c, pid, entries)
-    audit.log(user, "create", "status_page", pid, d["title"])
-    flash(request, _("Status page created: {url}", url=f"{settings.base_url}/status/{d['slug']}"), "success")
-    return RedirectResponse(f"/status-pages/{pid}", status_code=303)
+    d, entries, _errors = service.parse_page_form(await request.form())
+    try:
+        with db.conn() as c:
+            page = service.create_page(c, user, d, entries)
+    except Invalid as exc:
+        _flash(request, exc)
+        return _form(request, user, d, entries, True, status_code=400)
+    flash(request, _("Status page created: {url}", url=f"{settings.base_url}/status/{page['slug']}"), "success")
+    return RedirectResponse(f"/status-pages/{page['id']}", status_code=303)
 
 
 @router.get("/status-pages/{pid}")
 def page_edit(request: Request, pid: int, user: dict = Depends(current_user)):
     page = _get(pid)
     with db.conn() as c:
-        entries = c.execute("SELECT * FROM status_entries WHERE page_id = %s ORDER BY position, id", (pid,)).fetchall()
-        incidents = c.execute(
-            "SELECT * FROM incidents WHERE page_id = %s ORDER BY created_at DESC LIMIT 30", (pid,)
-        ).fetchall()
-        updates = c.execute(
-            "SELECT * FROM incident_updates WHERE incident_id = ANY(%s) ORDER BY created_at DESC",
-            ([i["id"] for i in incidents],),
-        ).fetchall()
-    for i in incidents:
-        i["updates"] = [u for u in updates if u["incident_id"] == i["id"]]
+        entries = service.entries_of(c, pid)
+        incidents = service.incidents_of(c, pid)
     if not user["is_admin"]:  # non-admins manage incidents only
         return render(request, "status_page_incidents.html", user, page=page, incidents=incidents,
                       severities=SEVERITIES, update_statuses=UPDATE_STATUSES)  # fmt: skip
@@ -477,38 +411,25 @@ def page_edit(request: Request, pid: int, user: dict = Depends(current_user)):
 @router.post("/status-pages/{pid}")
 async def page_update(request: Request, pid: int, user: dict = Depends(admin_user)):
     _get(pid)
-    d, entries, errors = parse_page_form(await request.form())
-    with db.conn() as c:
-        if (
-            not errors
-            and c.execute("SELECT 1 FROM status_pages WHERE slug = %s AND id <> %s", (d["slug"], pid)).fetchone()
-        ):
-            errors.append(_("That address is taken."))
-        if errors:
-            for e in errors:
-                flash(request, e, "error")
-            return _form(request, user, d | {"id": pid}, entries, False, status_code=400)
-        with c.transaction():
-            c.execute(
-                """UPDATE status_pages SET slug=%(slug)s, title=%(title)s, description=%(description)s,
-                          logo_url=%(logo_url)s, public=%(public)s, show_latency=%(show_latency)s, updated_at=now()
-                   WHERE id=%(id)s""",
-                d | {"id": pid},
-            )
-            _save_entries(c, pid, entries)
-    audit.log(user, "update", "status_page", pid, d["title"])
+    d, entries, _errors = service.parse_page_form(await request.form())
+    try:
+        with db.conn() as c:
+            service.update_page(c, user, pid, d, entries)
+    except Invalid as exc:
+        _flash(request, exc)
+        return _form(request, user, d | {"id": pid}, entries, False, status_code=400)
     flash(request, _("Status page saved."), "success")
     return RedirectResponse(f"/status-pages/{pid}", status_code=303)
 
 
 @router.post("/status-pages/{pid}/delete")
 def page_delete(request: Request, pid: int, user: dict = Depends(admin_user)):
-    with db.conn() as c:
-        row = c.execute("DELETE FROM status_pages WHERE id = %s RETURNING title", (pid,)).fetchone()
-    _cache.pop(pid, None)
-    if row:
-        audit.log(user, "delete", "status_page", pid, row["title"])
-        flash(request, _("Deleted '{name}'.", name=row["title"]), "success")
+    try:
+        with db.conn() as c:
+            page = service.delete_page(c, user, pid)
+        flash(request, _("Deleted '{name}'.", name=page["title"]), "success")
+    except NotFound:
+        pass
     return RedirectResponse("/status-pages", status_code=303)
 
 
@@ -516,48 +437,24 @@ def page_delete(request: Request, pid: int, user: dict = Depends(admin_user)):
 async def incident_create(request: Request, pid: int, user: dict = Depends(current_user)):
     _get(pid)
     form = await request.form()
-    title, message = (form.get("title") or "").strip(), (form.get("message") or "").strip()
-    severity = form.get("severity") if form.get("severity") in SEVERITIES else "minor"
-    if not title or not message:
-        flash(request, _("An incident needs a title and a first message."), "error")
-        return RedirectResponse(f"/status-pages/{pid}#incidents", status_code=303)
-    with db.conn() as c:
-        with c.transaction():
-            iid = c.execute(
-                "INSERT INTO incidents (page_id, title, severity, created_by) VALUES (%s, %s, %s, %s) RETURNING id",
-                (pid, title, severity, user["id"]),
-            ).fetchone()["id"]
-            c.execute(
-                "INSERT INTO incident_updates (incident_id, status, message) VALUES (%s, 'investigating', %s)",
-                (iid, message),
-            )
-            _touch(c, pid)
-    audit.log(user, "create", "incident", iid, title)
-    flash(request, _("Incident posted."), "success")
+    try:
+        with db.conn() as c:
+            service.open_incident(c, user, pid, form.get("title"), form.get("message"), form.get("severity") or "")
+        flash(request, _("Incident posted."), "success")
+    except Invalid as exc:
+        _flash(request, exc)
     return RedirectResponse(f"/status-pages/{pid}#incidents", status_code=303)
 
 
 @router.post("/status-pages/{pid}/incidents/{iid}")
 async def incident_update(request: Request, pid: int, iid: int, user: dict = Depends(current_user)):
     form = await request.form()
-    status = form.get("status") if form.get("status") in UPDATE_STATUSES else "update"
-    message = (form.get("message") or "").strip()
-    if not message:
-        flash(request, _("Write what changed."), "error")
-        return RedirectResponse(f"/status-pages/{pid}#incidents", status_code=303)
-    with db.conn() as c:
-        with c.transaction():
-            if not c.execute("SELECT 1 FROM incidents WHERE id = %s AND page_id = %s", (iid, pid)).fetchone():
-                raise HTTPException(404, "No such incident")
-            c.execute(
-                "INSERT INTO incident_updates (incident_id, status, message) VALUES (%s, %s, %s)",
-                (iid, status, message),
-            )
-            c.execute(
-                "UPDATE incidents SET resolved_at = CASE WHEN %s = 'resolved' THEN now() END WHERE id = %s",
-                (status, iid),
-            )
-            _touch(c, pid)
-    audit.log(user, status, "incident", iid, message[:100])
-    flash(request, _("Incident updated."), "success")
+    try:
+        with db.conn() as c:
+            service.update_incident(c, user, pid, iid, form.get("status") or "", form.get("message"))
+        flash(request, _("Incident updated."), "success")
+    except NotFound:
+        raise HTTPException(404, "No such incident") from None
+    except Invalid as exc:
+        _flash(request, exc)
     return RedirectResponse(f"/status-pages/{pid}#incidents", status_code=303)

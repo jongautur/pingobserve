@@ -214,3 +214,62 @@ def test_settings_tabs(page):
     page.get_by_role("tab", name="Users").click()
     expect(page).to_have_url(re.compile("/users$"))
     expect(nav.get_by_role("link", name="Settings")).to_have_attribute("aria-current", "page")
+
+
+def test_passkey_register_and_log_in(server, monkeypatch):
+    """A passkey made on the Security page logs in without a password, and as the second step after one.
+    Chromium's virtual authenticator stands in for a fingerprint reader. WebAuthn needs a host name,
+    so the browser uses localhost and BASE_URL says so."""
+    from app.config import settings
+
+    base = server.replace("127.0.0.1", "localhost")
+    monkeypatch.setattr(settings, "base_url", base)
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context(base_url=base)
+        pg = context.new_page()
+        cdp = context.new_cdp_session(pg)
+        cdp.send("WebAuthn.enable")
+        cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+            "protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+            "isUserVerified": True, "automaticPresenceSimulation": True}})  # fmt: skip
+
+        def password_login():
+            pg.goto("/login")
+            pg.fill("input[name=username]", "admin")
+            pg.fill("input[name=password]", PASSWORD)
+            pg.click("form[action='/login'] button")
+
+        password_login()
+        expect(pg).to_have_url(f"{base}/")
+        pg.goto("/account/security")
+        pg.fill("form[data-passkey-register] [name=name]", "Virtual key")
+        pg.click("form[data-passkey-register] button")
+        expect(pg.locator(".table")).to_contain_text("Virtual key")
+        expect(pg.locator("#recovery-codes")).to_be_visible()  # the first factor comes with recovery codes
+
+        context.clear_cookies()
+        pg.goto("/login")
+        pg.click("[data-passkey-login]")  # no username or password
+        expect(pg).to_have_url(f"{base}/")
+
+        context.clear_cookies()
+        password_login()
+        expect(pg).to_have_url(f"{base}/login/verify")
+        pg.click("[data-passkey-login]")
+        expect(pg).to_have_url(f"{base}/")
+        browser.close()
+
+
+def test_add_host_shows_checks_together(page):
+    page.goto("/hosts/new")
+    page.fill("[name=name]", "Edge")
+    page.fill("[name=address]", "192.0.2.50")
+    page.fill("[name=check_ports]", "22")
+    page.click("form button.primary")
+    expect(page.locator("h1")).to_contain_text("Edge")
+    expect(page.locator(".host-check")).to_have_count(2)
+    expect(page.locator("[data-chart] canvas")).to_have_count(2)  # one small graph per check
+    page.goto("/")
+    expect(page.locator("tr.host-row")).to_contain_text("Edge")
+    expect(page.locator("tr.in-host")).to_have_count(2)

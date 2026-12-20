@@ -86,15 +86,14 @@ def check_missed(c, now: datetime | None = None) -> int:
 
 @router.post("/monitors/{mid}/push-token")
 def regenerate(request: Request, mid: int, user: dict = Depends(current_user)):
-    token = new_token()
-    with db.conn() as c:
-        row = c.execute(
-            "UPDATE monitors SET push_token_hash = %s WHERE id = %s AND probe = 'push' RETURNING id",
-            (hash_token(token), mid),
-        ).fetchone()
-    if row is None:
-        raise HTTPException(404, "Not a push monitor")
-    request.session["new_push_url"] = push_url(token)
+    from .services import ServiceError  # here, not at the top: the services import this module
+    from .services import monitors as monitor_service
+
+    try:
+        with db.conn() as c:
+            request.session["new_push_url"] = monitor_service.new_push_url(c, user, mid)
+    except ServiceError:
+        raise HTTPException(404, "Not a push monitor") from None
     flash(request, _("New push URL created. Copy it now: it can't be shown again, and the old one stopped working."),
           "success")  # fmt: skip
     return RedirectResponse(f"/monitors/{mid}", status_code=303)
