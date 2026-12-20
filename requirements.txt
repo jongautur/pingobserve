@@ -1,15 +1,15 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
+fastapi==0.168.1
+uvicorn[standard]==0.58.0
 jinja2==3.1.6
-python-multipart==0.0.31
+python-multipart==0.0.34
 itsdangerous==2.2.0
-psycopg[binary]==3.2.3
-psycopg-pool==3.2.4
-authlib==1.9.1
-httpx==0.28.1
+psycopg[binary]==3.3.10
+psycopg-pool==3.3.4
+authlib==1.9.12
+httpx==0.29.0
 dnspython==2.9.2
 webauthn==3.1.0
 segno==1.6.6
 mcp==2.4.0
 # sse-starlette 4 needs Starlette 1.x, which FastAPI 0.115 doesn't allow yet
-sse-starlette==3.0.3
+sse-starlette==4.0.1
