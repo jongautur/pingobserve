@@ -2,18 +2,14 @@
 
 Plans that aren't built yet. Shipped changes go in [CHANGELOG.md](CHANGELOG.md).
 
-## 0.4, 0.5 and 0.6: built
+## 0.4 to 0.7: built
 
 See [CHANGELOG.md](CHANGELOG.md): 0.4 brought remote probes, new monitor types, status pages, the JSON
 API and the audit log; 0.5 restructured the web interface (sidebar, themes, components, monitor tabs,
 settings in one place, browser tests); 0.6 added hosts with several checks, login security (rate
 limiting, two-factor login, passkeys, session controls), an API that covers everything the web interface
-does, and an MCP server for AI assistants.
-
-## 0.7: built, not yet released
-
-Escalation, route changes and a traceroute after an alert (MTR history), and OAuth login for the MCP server
-so claude.ai and the Claude apps can connect. See the Unreleased section of [CHANGELOG.md](CHANGELOG.md).
+does, and an MCP server for AI assistants; 0.7 added escalation, route changes and a traceroute after an
+alert, and OAuth so claude.ai and the Claude apps can connect to the MCP server.
 
 ## Later
 
