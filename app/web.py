@@ -99,7 +99,15 @@ def render(request: Request, name: str, user: dict | None = None, status_code: i
 
 
 def safe_next(target: str | None) -> str:
-    if target and target.startswith("/") and not target.startswith("//"):
+    """A path on this site, or "/". Browsers read "\\" as "/" and drop tabs and newlines, so "/\\evil.example"
+    and "/\\t/evil.example" would leave the site."""
+    if (
+        target
+        and target.startswith("/")
+        and not target.startswith("//")
+        and "\\" not in target
+        and not any(ord(ch) < 32 or ord(ch) == 127 for ch in target)
+    ):
         return target
     return "/"
 
