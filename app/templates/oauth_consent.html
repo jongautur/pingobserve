@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Connect an app") }} · Ping Observe{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>{{ _("Connect {app} to Ping Observe?", app=client) }}</h1>
+  <p>{{ _("{app} wants to use Ping Observe as you ({user}) through its MCP server, to answer questions about your monitors.", app=client, user=user.username) }}</p>
+  <p class="muted">{{ _("After you approve, you are sent back to {host}. Only continue if you started connecting from there.", host=redirect_host) }}</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="req" value="{{ req }}">
+    <fieldset>
+      <legend>{{ _("What it may do") }}</legend>
+      <label class="check"><input type="radio" name="scope" value="read" checked> {{ _("Read: see monitors, graphs, events and paths") }}</label>
+      {% if write_asked %}
+      <label class="check"><input type="radio" name="scope" value="write"> {{ _("Read and change: also acknowledge, mute, plan maintenance, start quick watches and add monitors") }}</label>
+      {% endif %}
+    </fieldset>
+    <p class="hint">{% if user.is_admin %}{{ _("It gets an API token, listed under Settings → API tokens as “MCP: {app}”, where you can revoke it.", app=client) }}{% else %}{{ _("It gets an API token named “MCP: {app}”; an admin can revoke it under Settings → API tokens.", app=client) }}{% endif %}
+      {{ _("It stays connected while it is used at least once a month.") }}</p>
+    <div class="form-actions">
+      <button class="btn primary" name="decision" value="allow">{{ _("Connect") }}</button>
+      <button class="btn" name="decision" value="deny">{{ _("Cancel") }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

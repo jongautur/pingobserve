@@ -119,6 +119,7 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 | `BLOCK_PRIVATE_TARGETS` | Also refuse private and loopback addresses for HTTP/TCP/TLS/DNS checks and webhooks; link-local (cloud metadata) is always refused (default off). |
 | `MAX_BODY_MB` | Largest request accepted (default 10). |
 | `MCP_ENABLED` | Turns on the MCP server at `/mcp` for AI assistants, with API tokens (default off). See [docs/mcp.md](docs/mcp.md). |
+| `MCP_OAUTH` | With MCP on, lets clients such as claude.ai connect through OAuth: a user logs in and approves them (default on; needs an https `BASE_URL`). |
 | `RAW_RETENTION_DAYS` | How long raw rounds are kept (default 30). `RETENTION_DAYS` still works as the old name. |
 | `ROLLUP_RETENTION_DAYS` | How long the hourly and daily rollups behind long graph ranges are kept (default 730). |
 | `COMPRESS_AFTER_DAYS` | Compress raw rounds older than this (default 7). |

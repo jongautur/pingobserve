@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Traceroute after an alert.** A ping monitor that alerts runs as MTR (the same ping round plus a traceroute)
   for 10 minutes, so its path at the time is on its path tab. This works with probes already deployed: they
   get the change through their config.
+- **OAuth for the MCP server**, so claude.ai, the Claude apps and other clients that only connect through OAuth
+  can use it with just the URL: they register themselves, you log in (local account, passkey or OIDC) and choose
+  read or read-and-change on a consent page, and the client gets a token of yours that works only on `/mcp`,
+  renews itself, and can be revoked under Settings → API tokens. On with MCP when `BASE_URL` is https;
+  `MCP_OAUTH=false` turns it off. See [docs/mcp.md](docs/mcp.md).
 - **Logo:** the eye of the graph, with smoke bands around the median line and the dot as the pupil. It is the
   favicon (also on status pages) and the sidebar mark, coloured by the theme, and heads the README. Files
   and colours in [docs/logo](docs/logo/README.md).

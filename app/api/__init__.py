@@ -78,8 +78,9 @@ def new_token() -> str:
     return "pa_" + secrets.token_urlsafe(32)
 
 
-def lookup_token(authorization: str | None) -> tuple[dict | None, str]:
-    """The actor for an ``Authorization: Bearer …`` header, or None and why not. Used by the API and /mcp."""
+def lookup_token(authorization: str | None, resource: str | None = None) -> tuple[dict | None, str]:
+    """The actor for an ``Authorization: Bearer …`` header, or None and why not. Used by the API and /mcp
+    (``resource="mcp"``): a token an OAuth client got for /mcp works only there, and only until it expires."""
     scheme, _sep, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None, "missing API token"
@@ -91,6 +92,10 @@ def lookup_token(authorization: str | None) -> tuple[dict | None, str]:
         ).fetchone()
         if row is None or row["disabled"]:
             return None, "unknown or revoked API token"
+        if row["expires_at"] and row["expires_at"] <= datetime.now(UTC):
+            return None, "expired API token"
+        if row["resource"] and row["resource"] != resource:
+            return None, "this token is only for the MCP server"
         if row["last_used"] is None or datetime.now(UTC) - row["last_used"] > LAST_USED_EVERY:
             c.execute("UPDATE api_tokens SET last_used = now() WHERE id = %s", (row["id"],))
     # An admin token only acts as admin while the user who made it is still an admin.

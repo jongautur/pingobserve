@@ -181,7 +181,7 @@ def test_hosts_and_summary(ui, mcp_url):  # noqa: F811
 def test_endpoint_needs_a_token_and_the_setting(ui, mcp_url, monkeypatch):  # noqa: F811
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     r = httpx.post(mcp_url, json=body)
-    assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+    assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Bearer")
     r = httpx.post(mcp_url, json=body, headers={"Authorization": "Bearer pa_wrong"})
     assert r.status_code == 401 and "unknown" in r.json()["detail"]
     token = make_token(ui, "read")

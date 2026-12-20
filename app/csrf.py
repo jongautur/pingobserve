@@ -20,10 +20,12 @@ from .config import settings
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 EXEMPT_PREFIXES = ("/api/", "/mcp")
+# OAuth endpoints for MCP clients (app/oauth.py): called by the client's server or app, never with our cookies.
+EXEMPT_PATHS = {"/register", "/token", "/revoke"}
 
 
 def _allowed(method: str, path: str, headers: dict[str, str]) -> bool:
-    if method in SAFE_METHODS or path.startswith(EXEMPT_PREFIXES):
+    if method in SAFE_METHODS or path.startswith(EXEMPT_PREFIXES) or path in EXEMPT_PATHS:
         return True
     site = headers.get("sec-fetch-site")
     if site is not None:

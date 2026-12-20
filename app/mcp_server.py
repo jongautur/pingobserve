@@ -22,7 +22,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import __version__, db
+from . import __version__, db, oauth
 from . import maintenance as timing
 from . import series as graph_data
 from .api import lookup_token
@@ -59,7 +59,7 @@ def tool(write: bool = False, destructive: bool = False) -> Callable:
         @functools.wraps(fn)
         def run(*args, **kwargs):
             ctx = kwargs.get("ctx") or next(a for a in args if isinstance(a, Context))
-            tok, why = lookup_token((ctx.headers or {}).get("authorization"))
+            tok, why = lookup_token((ctx.headers or {}).get("authorization"), "mcp")
             if tok is None:
                 raise ToolError(why)
             if write and tok["scope"] not in ("write", "admin"):
@@ -511,14 +511,17 @@ class Endpoint:
         auth = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
         tok, why = await _lookup(auth)
         if tok is None:
-            return await _json(send, 401, {"detail": why}, [(b"www-authenticate", b"Bearer")])
+            challenge = "Bearer"
+            if oauth.enabled():  # tells an OAuth client where to start (RFC 9728)
+                challenge += f' resource_metadata="{oauth.metadata_url()}"'
+            return await _json(send, 401, {"detail": why}, [(b"www-authenticate", challenge.encode())])
         await self.handler(scope, receive, send)
 
 
 async def _lookup(auth: str):
     import anyio.to_thread
 
-    return await anyio.to_thread.run_sync(lookup_token, auth)
+    return await anyio.to_thread.run_sync(lookup_token, auth, "mcp")
 
 
 async def _json(send, status: int, body: dict, headers=()) -> None:

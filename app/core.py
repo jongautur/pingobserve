@@ -14,7 +14,7 @@ import time
 
 import psycopg
 
-from . import alerts, audit, db, outbox, probes_admin, pull, push
+from . import alerts, audit, db, oauth, outbox, probes_admin, pull, push
 from .config import settings
 
 log = logging.getLogger("pingobserve.core")
@@ -51,6 +51,7 @@ class Core:
                 log.info("Removed %d old notification(s) from the outbox", removed)
             with db.conn() as c:
                 audit.cleanup(c)
+                oauth.cleanup(c)
 
     def lead(self, lock_conn: psycopg.Connection) -> None:
         """Do the work for as long as the leader lock's connection is alive."""

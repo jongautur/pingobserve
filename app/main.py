@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
@@ -25,6 +25,7 @@ from . import (
     mcp_server,
     metrics,
     monitor_types,
+    oauth,
     passkeys,
     probes_admin,
     push,
@@ -81,6 +82,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Ping Observe", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
 # MCP for AI assistants (off unless MCP_ENABLED); see docs/mcp.md
 app.router.routes.append(Route("/mcp", mcp_server.endpoint, methods=["GET", "POST", "DELETE"]))
+# OAuth for MCP clients (404 while off), and the page where a user approves one.
+for _path in oauth.Endpoints.PATHS:
+    app.router.routes.append(Route(_path, oauth.endpoints, methods=["GET", "POST", "OPTIONS"]))
+app.include_router(oauth.router)
 
 
 @app.middleware("http")
@@ -123,7 +128,8 @@ app.mount("/api/v1", api.api)
 async def _login_required(request: Request, exc):
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": "login required"}, status_code=401)
-    return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
+    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/login?next={quote(target, safe='')}", status_code=303)
 
 
 @app.exception_handler(MustChangePassword)
