@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+- Dependencies: FastAPI 0.168 (with Starlette 1.x), uvicorn 0.58, psycopg 3.3, httpx 0.29, Authlib 1.9.12,
+  python-multipart 0.0.34; Ruff 0.17 and pytest 9.2 for development. The sse-starlette pin is gone: it only
+  held it back for the old FastAPI. FastAPI's new OpenTelemetry support stays inactive unless
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the OpenTelemetry SDK is installed.
+
 ## 0.6.0 – 2026-12-20
 
 ### Added

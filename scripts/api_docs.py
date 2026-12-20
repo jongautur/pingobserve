@@ -29,14 +29,18 @@ def scope_of(route) -> str:
 
 
 def render() -> str:
+    from fastapi.routing import iter_route_contexts
+
     from app.api import TAGS, api
 
     by_tag: dict[str, list[str]] = {t["name"]: [] for t in TAGS}
-    for route in api.routes:
+    # api.routes holds included routers as a whole since FastAPI 0.168; this walks into them.
+    for ctx in iter_route_contexts(api.routes):
+        route = ctx.route
         if not getattr(route, "include_in_schema", False) or not hasattr(route, "dependant"):
             continue
-        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-            by_tag[route.tags[-1]].append(f"| `{method} {route.path}` | {route.summary} | {scope_of(route)} |")
+        for method in sorted(ctx.methods - {"HEAD", "OPTIONS"}):
+            by_tag[route.tags[-1]].append(f"| `{method} {ctx.path}` | {route.summary} | {scope_of(route)} |")
     out = [START, ""]
     for t in TAGS:
         out += [f"### {t['name'].capitalize()}", "", t["description"], "", "| | | scope |", "|---|---|---|"]
