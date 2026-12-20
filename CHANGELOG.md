@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- **Logo:** the eye of the graph, with smoke bands around the median line and the dot as the pupil. It is the
+  favicon (also on status pages) and the sidebar mark, coloured by the theme, and heads the README. Files
+  and colours in [docs/logo](docs/logo/README.md).
+
 ## 0.6.1 – 2026-12-20
 
 ### Changed
