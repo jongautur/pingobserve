@@ -83,12 +83,17 @@ class ChannelIn(BaseModel):
     enabled: bool | None = None
     all_monitors: bool | None = Field(None, description="Gets every monitor's notifications")
     tags: list[str] | None = Field(None, description="Gets notifications of monitors with these tags")
+    escalate_after_min: int | None = Field(
+        None, ge=0, le=10080,
+        description="Only alerts still unacknowledged after this many minutes (and their recovery); 0 = at once",
+    )  # fmt: skip
 
 
 def _channel_values(ch: dict) -> dict:
     cfg = ch["config"]
     return {"name": ch["name"], "kind": ch["kind"], "enabled": ch["enabled"], "all_monitors": ch["all_monitors"],
-            "tags": ch["tags"], "recipients": cfg.get("recipients"), "url": cfg.get("url")}  # fmt: skip
+            "tags": ch["tags"], "recipients": cfg.get("recipients"), "url": cfg.get("url"),
+            "escalate_after_min": ch.get("escalate_after_min")}  # fmt: skip
 
 
 @router.get("/channels", summary="List channels (admin)", tags=["channels"])

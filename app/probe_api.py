@@ -72,10 +72,16 @@ def config(request: Request, response: Response, probe: dict = Depends(current_p
     return {"revision": revision, "probe": probe["name"], "server_version": __version__, "monitors": monitors}
 
 
+# A ping monitor that alerted recently runs as mtr (the same ping round, plus a traceroute): see app/alerts.py.
+_TRACED_COLUMNS = CONFIG_COLUMNS.replace(
+    "probe,", "CASE WHEN probe = 'ping' AND trace_until > now() THEN 'mtr' ELSE probe END AS probe,", 1
+)
+
+
 def monitors_for(c, probe_id: int) -> list[dict]:
     """The monitors a probe runs: those assigned to it, apart from push monitors (nobody runs those)."""
     return c.execute(
-        f"""SELECT {CONFIG_COLUMNS} FROM monitors
+        f"""SELECT {_TRACED_COLUMNS} FROM monitors
             WHERE enabled AND probe <> 'push' AND %s = ANY(probe_ids)
               AND (mode = 'continuous' OR ends_at > now())
             ORDER BY id""",

@@ -22,7 +22,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import __version__, db
+from . import __version__, db, oauth
 from . import maintenance as timing
 from . import series as graph_data
 from .api import lookup_token
@@ -59,7 +59,7 @@ def tool(write: bool = False, destructive: bool = False) -> Callable:
         @functools.wraps(fn)
         def run(*args, **kwargs):
             ctx = kwargs.get("ctx") or next(a for a in args if isinstance(a, Context))
-            tok, why = lookup_token((ctx.headers or {}).get("authorization"))
+            tok, why = lookup_token((ctx.headers or {}).get("authorization"), "mcp")
             if tok is None:
                 raise ToolError(why)
             if write and tok["scope"] not in ("write", "admin"):
@@ -312,10 +312,12 @@ def events(
     ctx: Context,
     monitor: Annotated[str, Field(description="Only this monitor (id or exact name); all if empty")] = "",
     since: Annotated[str, Field(description="ISO 8601; 24 hours ago if empty")] = "",
-    kind: Annotated[Literal["", "alert", "recovery", "summary", "info"], Field(description="Only this kind")] = "",
+    kind: Annotated[
+        Literal["", "alert", "recovery", "summary", "info", "escalation", "route"], Field(description="Only this kind")
+    ] = "",
     limit: Annotated[int, Field(ge=1, le=500)] = 100,
 ) -> dict:
-    """Alerts, recoveries and summaries, newest first."""
+    """Alerts, recoveries, escalations, route changes and summaries, newest first."""
     after = _when(since, "since") or datetime.now(UTC) - timedelta(hours=24)
     with db.conn() as c:
         mid = _monitor(c, monitor)["id"] if monitor else None
@@ -336,11 +338,12 @@ def mtr_path(
     at: Annotated[str, Field(description="The round at or before this time (ISO 8601); the latest if empty")] = "",
     location: int = 0,
 ) -> dict:
-    """The traceroute of one round of an MTR monitor: each hop with its address, loss and latency."""
+    """The traceroute of one round of an MTR monitor, or of a ping monitor around an alert (ping monitors record
+    their path for 10 minutes after each alert): each hop with its address, loss and latency."""
     with db.conn() as c:
         m = _monitor(c, monitor)
-        if m["probe"] != "mtr":
-            raise ToolError(f"{m['name']} is a {m['probe']} monitor; only MTR monitors record the path.")
+        if m["probe"] not in ("mtr", "ping"):
+            raise ToolError(f"{m['name']} is a {m['probe']} monitor; only MTR and ping monitors record the path.")
         when, hops = monitor_service.path(c, m["id"], location or m["probe_ids"][0], _when(at, "at"))
     keys = ("hop", "host", "sent", "loss", "best", "avg", "worst")
     return {"time": when, "hops": [{k: h.get(k) for k in keys} for h in hops]}
@@ -508,14 +511,17 @@ class Endpoint:
         auth = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
         tok, why = await _lookup(auth)
         if tok is None:
-            return await _json(send, 401, {"detail": why}, [(b"www-authenticate", b"Bearer")])
+            challenge = "Bearer"
+            if oauth.enabled():  # tells an OAuth client where to start (RFC 9728)
+                challenge += f' resource_metadata="{oauth.metadata_url()}"'
+            return await _json(send, 401, {"detail": why}, [(b"www-authenticate", challenge.encode())])
         await self.handler(scope, receive, send)
 
 
 async def _lookup(auth: str):
     import anyio.to_thread
 
-    return await anyio.to_thread.run_sync(lookup_token, auth)
+    return await anyio.to_thread.run_sync(lookup_token, auth, "mcp")
 
 
 async def _json(send, status: int, body: dict, headers=()) -> None:

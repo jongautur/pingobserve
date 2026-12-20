@@ -14,7 +14,7 @@ import time
 
 import psycopg
 
-from . import alerts, audit, db, outbox, probes_admin, pull, push
+from . import alerts, audit, db, oauth, outbox, probes_admin, pull, push
 from .config import settings
 
 log = logging.getLogger("pingobserve.core")
@@ -37,6 +37,10 @@ class Core:
                 push.check_missed(c)
             with c.transaction():
                 probes_admin.check_offline(c)
+            with c.transaction():
+                alerts.escalate(c)
+            with c.transaction():
+                alerts.end_traces(c)
         pull.exchange_all()
         while outbox.deliver_due(db.conn) == outbox.BATCH:
             pass  # a full batch means there may be more waiting
@@ -47,6 +51,7 @@ class Core:
                 log.info("Removed %d old notification(s) from the outbox", removed)
             with db.conn() as c:
                 audit.cleanup(c)
+                oauth.cleanup(c)
 
     def lead(self, lock_conn: psycopg.Connection) -> None:
         """Do the work for as long as the leader lock's connection is alive."""

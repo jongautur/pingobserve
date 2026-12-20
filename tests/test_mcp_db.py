@@ -130,7 +130,7 @@ def test_tools_and_scopes(ui, mcp_url):  # noqa: F811
     assert [w["reason"] for w in o["upcoming"]["maintenance"]] == ["Fibre swap"]
     assert o["watch"]["type"] == "http" and o["watch"]["ends_at"]
     assert "No monitor called 'nope'" in o["missing"]["error"]
-    assert "only MTR monitors" in o["path"]["error"]
+    assert o["path"] == {"time": None, "hops": []}  # a ping monitor has a path only after an alert
     assert o["probes"]["probes"][0]["id"] == 1 and o["probes"]["probes"][0]["online"]
     assert isinstance(o["events"]["events"], list)
     assert "ISO 8601" in o["bad_time"]["error"]
@@ -181,7 +181,7 @@ def test_hosts_and_summary(ui, mcp_url):  # noqa: F811
 def test_endpoint_needs_a_token_and_the_setting(ui, mcp_url, monkeypatch):  # noqa: F811
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     r = httpx.post(mcp_url, json=body)
-    assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+    assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Bearer")
     r = httpx.post(mcp_url, json=body, headers={"Authorization": "Bearer pa_wrong"})
     assert r.status_code == 401 and "unknown" in r.json()["detail"]
     token = make_token(ui, "read")

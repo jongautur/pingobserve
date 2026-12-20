@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
@@ -25,6 +25,7 @@ from . import (
     mcp_server,
     metrics,
     monitor_types,
+    oauth,
     passkeys,
     probes_admin,
     push,
@@ -81,6 +82,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Ping Observe", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
 # MCP for AI assistants (off unless MCP_ENABLED); see docs/mcp.md
 app.router.routes.append(Route("/mcp", mcp_server.endpoint, methods=["GET", "POST", "DELETE"]))
+# OAuth for MCP clients (404 while off), and the page where a user approves one.
+for _path in oauth.Endpoints.PATHS:
+    app.router.routes.append(Route(_path, oauth.endpoints, methods=["GET", "POST", "OPTIONS"]))
+app.include_router(oauth.router)
 
 
 @app.middleware("http")
@@ -123,7 +128,8 @@ app.mount("/api/v1", api.api)
 async def _login_required(request: Request, exc):
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": "login required"}, status_code=401)
-    return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
+    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/login?next={quote(target, safe='')}", status_code=303)
 
 
 @app.exception_handler(MustChangePassword)
@@ -309,10 +315,16 @@ EVENT_LIMIT = 200
 def monitor_detail(request: Request, mid: int, tab: str = "overview", user: dict = Depends(current_user)):
     m = _get_monitor(mid)
     now = datetime.now(UTC)
-    shown = [k for k in MONITOR_TABS if k != "path" or m["probe"] == "mtr" or len(m["probe_ids"]) > 1]
+    # A ping monitor records traceroutes for a while after each alert (app/alerts.py), so it may have a path too.
+    traced = False
+    if m["probe"] == "ping":
+        with db.conn() as c:
+            traced = bool(c.execute("SELECT 1 FROM hops WHERE monitor_id = %s LIMIT 1", (mid,)).fetchone())
+    has_path = m["probe"] == "mtr" or traced
+    shown = [k for k in MONITOR_TABS if k != "path" or has_path or len(m["probe_ids"]) > 1]
     if tab not in shown:
         tab = "overview"
-    ctx: dict = {"m": m, "tab": tab}
+    ctx: dict = {"m": m, "tab": tab, "traced": traced}
     with db.conn() as c:
         # Always needed: the header (maintenance, mute, acknowledge) and the tab bar.
         ctx["window"] = maintenance.covering(maintenance.load(c), m, now)
@@ -342,15 +354,19 @@ def monitor_detail(request: Request, mid: int, tab: str = "overview", user: dict
             ).fetchone()
             ctx["default_range"] = "window" if m["mode"] == "scheduled" and m["starts_at"] else "3h"
             ctx["new_push_url"] = request.session.pop("new_push_url", None)
-        if tab == "path" and m["probe"] == "mtr":
+        if tab == "path" and has_path:
+            since = "1 day" if m["probe"] == "mtr" else "30 days"  # a ping monitor's traces are few and far between
             ctx["hop_times"] = [r["time"] for r in c.execute(
-                "SELECT DISTINCT time FROM hops WHERE monitor_id = %s AND time > now() - interval '1 day' "
-                "ORDER BY time DESC LIMIT 60", (mid,))]  # fmt: skip
+                "SELECT DISTINCT time FROM hops WHERE monitor_id = %s AND time > now() - %s::interval "
+                "ORDER BY time DESC LIMIT 60", (mid, since))]  # fmt: skip
         if tab == "sharing":
             ctx["share_links"] = links
             ctx["new_share_link"] = request.session.pop("new_share_link", None)
         if tab == "settings":
-            ctx["channel_names"] = [ch["name"] for ch in channels.for_monitor(c, m)]
+            ctx["channel_names"] = [ch["name"] for ch in channels.for_monitor(c, m)] + [
+                _("{channel} (after {mins} min unacknowledged)", channel=ch["name"], mins=ch["escalate_after_min"])
+                for ch in channels.escalation_for(c, m)
+            ]
     counts = {"sharing": len(links)}
     ctx["tab_items"] = [(k, _(MONITOR_TABS[k]), f"/monitors/{mid}?tab={k}", counts.get(k)) for k in shown]
     ctx["muted"] = bool(m["muted_until"] and m["muted_until"] > now)

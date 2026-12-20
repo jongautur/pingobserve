@@ -58,7 +58,7 @@
   <div class="card">
     <h2>{{ _("Recent events") }}</h2>
     {% if events %}
-    {% set event_labels = {'alert': _('alert'), 'recovery': _('recovery'), 'summary': _('summary'), 'info': _('info')} %}
+    {% set event_labels = {'alert': _('alert'), 'recovery': _('recovery'), 'summary': _('summary'), 'info': _('info'), 'escalation': _('escalation'), 'route': _('route')} %}
     <table class="table compact"><tbody>
     {% for e in events %}
       <tr>

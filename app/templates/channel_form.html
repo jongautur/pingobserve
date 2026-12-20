@@ -31,6 +31,10 @@
     <label class="check"><input type="checkbox" name="all_monitors" {{ 'checked' if ch.all_monitors }}> {{ _("Every monitor's notifications") }}</label>
     <label>{{ _("… or of monitors with one of these tags") }} <input name="tags" value="{{ ch.tags|join(', ') }}" placeholder="core, upstream"></label>
     <p class="hint">{{ _("Single monitors can also be picked on the monitor's own form.") }}</p>
+    <label>{{ _("Escalate: only alerts still unacknowledged after (minutes)") }}
+      <input name="escalate_after_min" type="number" min="0" max="10080" value="{{ ch.escalate_after_min or '' }}" placeholder="{{ _('empty: every notification at once') }}">
+    </label>
+    <p class="hint">{{ _("For an on-call channel: it gets an alert only when nobody has acknowledged it in time, and then its recovery. Alerts that are muted or in maintenance don't escalate.") }}</p>
     <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if ch.enabled }}> {{ _("Enabled") }}</label>
   </fieldset>
   <div class="form-actions"><button class="btn primary">{{ _("Create channel") if is_new else _("Save changes") }}</button></div>

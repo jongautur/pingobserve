@@ -18,7 +18,8 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
 
 - **Monitor types:**
   - **ICMP ping** (fping): latency and packet loss.
-  - **Ping + traceroute (MTR)**: the same, plus loss and latency per hop on the way, PingPlotter style.
+  - **Ping + traceroute (MTR)**: the same, plus loss and latency per hop on the way, PingPlotter style. A route
+    change shows up in the monitor's events, and a ping monitor records its path for 10 minutes after each alert.
   - **TCP connect**: how long it takes to open `host:port`, for services that block ping (SMTP, SSH, databases, …).
   - **HTTP(S)**: full response time on a fresh connection, with checks for the status code, a keyword or a JSON field in the body, and the TLS certificate.
   - **DNS**: query time for a name at a given server, optionally checking the answer.
@@ -34,12 +35,14 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
   and it picks the right probe.
 - **Smoke graphs.** Median latency, RTT spread bands (min–max, 10–90%, 25–75%) and packet loss, from 1 hour to 1 year, with zoom.
 - **Alerts** by email, Slack, Microsoft Teams or webhook. Loss or latency thresholds, with "N bad rounds in a row" to avoid noise,
-  and a recovery message when it's OK again. Maintenance windows, mute and acknowledge.
+  and a recovery message when it's OK again. Maintenance windows, mute and acknowledge, and **escalation**: an on-call
+  channel hears about an alert only when nobody has acknowledged it within N minutes.
 - **Tags, bulk actions and import** from CSV or an existing SmokePing `Targets` file.
 - **Status pages** like Uptime Kuma's, with uptime, incidents and badges, and **share links** to a single graph for a customer.
 - **JSON API** with tokens and OpenAPI docs, **Prometheus metrics**, and an **audit log**.
 - **MCP server** (opt-in) so Claude and other AI assistants can answer "what is down?" or "how was the link last
-  night?", and with a write token acknowledge, mute or plan maintenance.
+  night?", and with write access acknowledge, mute or plan maintenance. Connect with an API token, or from
+  claude.ai and the Claude apps through OAuth with just the URL.
 - **Login.** Local users with optional two-factor login (authenticator app or passkeys) and rate limiting, and OIDC
   single sign-on: Entra ID, Keycloak, Authentik, Google and others. The first admin's password must be changed on first login.
   Access can be limited to IdP groups, admin rights can come from a group, and any user can be disabled with one click.
@@ -117,6 +120,7 @@ Everything is set through environment variables in `.env`. See [`.env.example`](
 | `BLOCK_PRIVATE_TARGETS` | Also refuse private and loopback addresses for HTTP/TCP/TLS/DNS checks and webhooks; link-local (cloud metadata) is always refused (default off). |
 | `MAX_BODY_MB` | Largest request accepted (default 10). |
 | `MCP_ENABLED` | Turns on the MCP server at `/mcp` for AI assistants, with API tokens (default off). See [docs/mcp.md](docs/mcp.md). |
+| `MCP_OAUTH` | With MCP on, lets clients such as claude.ai connect through OAuth: a user logs in and approves them (default on; needs an https `BASE_URL`). |
 | `RAW_RETENTION_DAYS` | How long raw rounds are kept (default 30). `RETENTION_DAYS` still works as the old name. |
 | `ROLLUP_RETENTION_DAYS` | How long the hourly and daily rollups behind long graph ranges are kept (default 730). |
 | `COMPRESS_AFTER_DAYS` | Compress raw rounds older than this (default 7). |

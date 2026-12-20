@@ -9,6 +9,9 @@ Admins make API tokens in **Settings → API tokens**. A token is shown once. Sc
 - **admin**: also status pages, probes, channels, users and the audit log. An admin token acts as
   admin only while the person who made it is an admin; otherwise it can write.
 
+Tokens named `MCP: <client>` belong to assistants a user connected through OAuth ([mcp.md](mcp.md)); they
+work only on `/mcp`, not here, and can be revoked like the others.
+
 Send it as `Authorization: Bearer pa_…`. Changes made with a token show in the audit log as
 `<user> (token <name>)`.
 

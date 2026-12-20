@@ -17,6 +17,9 @@ from .probes import ProbeResult, display_target, summarize
 # A quick watch's last rounds can arrive a little after its end (probes send in batches);
 # its summary waits this long so they are included.
 SUMMARY_GRACE = timedelta(minutes=2)
+# After a ping monitor alerts, its probes run it as mtr for this long, so the path at the time is kept.
+TRACE_AFTER_ALERT = timedelta(minutes=10)
+UNKNOWN_HOP = "???"
 
 
 def fmt_ms(v) -> str:
@@ -141,6 +144,8 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
         ).fetchone()
         if ps and ps["last_check"] and ts <= ps["last_check"]:
             continue
+        if r.get("hops"):
+            _track_path(c, cur, probe_id, ps, r["hops"])
         probe_fails = (ps["fail_count"] if ps else 0) + 1 if reasons else 0
         c.execute(
             """INSERT INTO monitor_probe_state (monitor_id, probe_id, fail_count, last_check, last_error)
@@ -175,6 +180,10 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
             if state != "alert":
                 state, since = "alert", ts
                 notified = _alert(c, cur, s, reason, ts, send=not quiet)
+                if cur["probe"] == "ping":  # a separate statement: setting trace_until makes the probes reload
+                    c.execute(
+                        "UPDATE monitors SET trace_until = now() + %s WHERE id = %s", (TRACE_AFTER_ALERT, cur["id"])
+                    )
             elif not notified and not quiet and reasons:
                 # Held back by maintenance or mute, and still failing now that it's over.
                 notified = _alert(c, cur, s, reason, ts, send=True)
@@ -194,6 +203,55 @@ def ingest(c, probe_id: int, rounds: list[dict]) -> int:
     return stored
 
 
+def path_of(hops: list[dict]) -> list[str]:
+    """The route as the hosts in hop order; hops that didn't answer are left out, as they vary round to round."""
+    return [h["host"] for h in sorted(hops, key=lambda h: h["hop"]) if h.get("host") and h["host"] != UNKNOWN_HOP]
+
+
+def _track_path(c, m: dict, probe_id: int, ps: dict | None, hops: list[dict]) -> None:
+    """Notice a route change. A new path is reported once it is seen twice in a row, so a path that
+    flips between load-balanced routes every round doesn't fill the events."""
+    path = path_of(hops)
+    if not path:
+        return
+    known, pending = (ps or {}).get("path"), (ps or {}).get("pending_path")
+    if known is None or path == known:
+        new_known, new_pending = path, None
+    elif path == pending:
+        new_known, new_pending = path, None
+        changed = _route_change(known, path)
+        if len(m["probe_ids"]) > 1:
+            name = c.execute("SELECT name FROM probes WHERE id = %s", (probe_id,)).fetchone()
+            changed = _("{change} (seen from {probes})", change=changed, probes=name["name"] if name else probe_id)
+        _event(c, m["id"], "route", changed)
+    else:
+        new_known, new_pending = known, path
+    c.execute(
+        """INSERT INTO monitor_probe_state (monitor_id, probe_id, path, pending_path) VALUES (%s, %s, %s, %s)
+           ON CONFLICT (monitor_id, probe_id) DO UPDATE
+           SET path = EXCLUDED.path, pending_path = EXCLUDED.pending_path""",
+        (m["id"], probe_id, new_known, new_pending),
+    )
+
+
+def _route_change(old: list[str], new: list[str]) -> str:
+    """'route changed at hop 3: 10.0.0.1 → 10.9.9.1 (5 hops, was 6)', from the first place the two differ."""
+    i = next((i for i, (a, b) in enumerate(zip(old, new, strict=False)) if a != b), min(len(old), len(new)))
+    was = old[i] if i < len(old) else "–"
+    now = new[i] if i < len(new) else "–"
+    msg = _("route changed at hop {n}: {old} → {new}", n=i + 1, old=was, new=now)
+    if len(old) != len(new):
+        msg += " " + _("({n} hops, was {was})", n=len(new), was=len(old))
+    return msg
+
+
+def end_traces(c) -> None:
+    """Ping monitors whose traceroute time is over go back to plain ping. Checked first: the UPDATE would make
+    every probe reload its config even when it changes no row."""
+    if c.execute("SELECT 1 FROM monitors WHERE trace_until <= now() LIMIT 1").fetchone():
+        c.execute("UPDATE monitors SET trace_until = NULL WHERE trace_until <= now()")
+
+
 def _event(c, monitor_id: int, kind: str, message: str) -> int:
     return c.execute(
         "INSERT INTO events (monitor_id, kind, message) VALUES (%s,%s,%s) RETURNING id",
@@ -205,8 +263,20 @@ def _recipients(m) -> list[str]:
     return parse_recipients(m["notify_emails"]) if m["alerts_enabled"] else []
 
 
-def notify(c, m: dict, event: str, subject: str, body: str, eid: int, ts: datetime, message: str, emails: list[str]):
-    """Queue a notification for the monitor's own email list and for every channel that wants it."""
+def notify(
+    c,
+    m: dict,
+    event: str,
+    subject: str,
+    body: str,
+    eid: int,
+    ts: datetime,
+    message: str,
+    emails: list[str],
+    to: list[dict] | None = None,
+):
+    """Queue a notification for the monitor's own email list and for every channel that wants it.
+    With ``to``, it goes to those channels only (an escalation)."""
     payload = {
         "event": event,
         "time": ts.isoformat(),
@@ -221,7 +291,7 @@ def notify(c, m: dict, event: str, subject: str, body: str, eid: int, ts: dateti
         },
     }
     outbox.enqueue(c, emails, subject, body, eid, payload=payload)
-    for ch in channels.for_monitor(c, m):
+    for ch in channels.for_monitor(c, m) if to is None else to:
         outbox.enqueue(c, [], subject, body, eid, channel=ch, payload=payload)
 
 
@@ -285,6 +355,74 @@ def _recovery(c, m, s, duration, ts, send: bool) -> None:
         + f"\n{monitor_url(m['id'])}\n"
     )
     notify(c, m, "recovery", subject, body, eid, ts, message, _recipients(m))
+    if escalated := channels.escalated_for(c, m["id"], m["state_since"]):
+        notify(c, m, "recovery", subject, body, eid, ts, message, [], to=escalated)
+
+
+# --------------------------------------------------------------------------- #
+# Escalation: alerts nobody acknowledged
+# --------------------------------------------------------------------------- #
+def escalate(c) -> int:
+    """Send alerts still open and unacknowledged after a channel's ``escalate_after_min`` to that channel,
+    once per alert. Alerts that weren't announced (muted, maintenance, alerts off) don't escalate, and
+    neither do monitors muted or in maintenance now. Returns how many escalations were sent."""
+    sent = 0
+    windows = None
+    for ch in c.execute(
+        "SELECT * FROM channels WHERE enabled AND escalate_after_min IS NOT NULL ORDER BY id"
+    ).fetchall():
+        due = c.execute(
+            f"""SELECT m.* FROM monitors m, channels ch
+                WHERE ch.id = %s AND m.state = 'alert' AND m.alert_notified AND m.alerts_enabled
+                  AND m.acked_at IS NULL AND (m.muted_until IS NULL OR m.muted_until <= now())
+                  AND m.state_since <= now() - make_interval(mins => ch.escalate_after_min)
+                  AND {channels.ROUTED}
+                  AND NOT EXISTS (SELECT 1 FROM escalations e
+                                  WHERE e.monitor_id = m.id AND e.channel_id = ch.id AND e.alert_since = m.state_since)
+                ORDER BY m.id
+                FOR UPDATE OF m SKIP LOCKED""",
+            (ch["id"],),
+        ).fetchall()
+        for m in due:
+            windows = maintenance.load(c) if windows is None else windows
+            now = c.execute("SELECT now()").fetchone()["now"]
+            if maintenance.covering(windows, m, now) is not None:
+                continue
+            c.execute(
+                "INSERT INTO escalations (monitor_id, channel_id, alert_since) VALUES (%s, %s, %s)",
+                (m["id"], ch["id"], m["state_since"]),
+            )
+            last = c.execute(
+                "SELECT message FROM events WHERE monitor_id = %s AND kind = 'alert' ORDER BY time DESC LIMIT 1",
+                (m["id"],),
+            ).fetchone()
+            reason = last["message"] if last else ""
+            mins = ch["escalate_after_min"]
+            message = _("not acknowledged after {mins} min, escalated to {channel}", mins=mins, channel=ch["name"])
+            eid = _event(c, m["id"], "escalation", message)
+            subject = _(
+                "[Ping Observe] ESCALATED {name} ({host}): {reason} – not acknowledged for {mins} min",
+                name=m["name"],
+                host=display_target(m),
+                reason=reason,
+                mins=mins,
+            )
+            body = (
+                _lines(
+                    [
+                        (_("Monitor"), m["name"]),
+                        (_("Target"), display_target(m)),
+                        (_("Alert since"), local(m["state_since"])),
+                        (_("Problem"), reason),
+                    ]
+                )
+                + "\n"
+                + _("Nobody has acknowledged this alert yet.")
+                + f"\n{monitor_url(m['id'])}\n"
+            )
+            notify(c, m, "escalation", subject, body, eid, now, message, [], to=[ch])
+            sent += 1
+    return sent
 
 
 # --------------------------------------------------------------------------- #
