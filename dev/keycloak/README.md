@@ -28,7 +28,7 @@ To run it locally, with the stack above running:
 
 ```bash
 docker run --rm --network host --add-host keycloak.localhost:127.0.0.1 \
-  -v "$PWD":/src:ro -w /src python:3.13-slim \
+  -v "$PWD":/src:ro -w /src python:3.15-slim \
   sh -c "pip install -q httpx && python dev/keycloak/e2e_oidc.py"
 ```
 
