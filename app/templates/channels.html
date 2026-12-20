@@ -21,6 +21,7 @@
           {% if ch.picked %}{{ _("{n} picked monitor(s)", n=ch.picked) }}{% endif %}
           {% if not ch.tags and not ch.picked %}<span class="muted">{{ _("nothing yet: pick it on a monitor, or give it tags") }}</span>{% endif %}
         {% endif %}
+        {% if ch.escalate_after_min %}<br><span class="badge b-ev-escalation">{{ _("escalation after {mins} min", mins=ch.escalate_after_min) }}</span>{% endif %}
       </td>
       <td class="right nowrap">
         {{ ui.post_button('/settings/channels/' ~ (ch.id) ~ '/test', (_("Send test"))) }}

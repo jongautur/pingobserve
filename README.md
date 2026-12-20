@@ -18,7 +18,8 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
 
 - **Monitor types:**
   - **ICMP ping** (fping): latency and packet loss.
-  - **Ping + traceroute (MTR)**: the same, plus loss and latency per hop on the way, PingPlotter style.
+  - **Ping + traceroute (MTR)**: the same, plus loss and latency per hop on the way, PingPlotter style. A route
+    change shows up in the monitor's events, and a ping monitor records its path for 10 minutes after each alert.
   - **TCP connect**: how long it takes to open `host:port`, for services that block ping (SMTP, SSH, databases, …).
   - **HTTP(S)**: full response time on a fresh connection, with checks for the status code, a keyword or a JSON field in the body, and the TLS certificate.
   - **DNS**: query time for a name at a given server, optionally checking the answer.
@@ -34,7 +35,8 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
   and it picks the right probe.
 - **Smoke graphs.** Median latency, RTT spread bands (min–max, 10–90%, 25–75%) and packet loss, from 1 hour to 1 year, with zoom.
 - **Alerts** by email, Slack, Microsoft Teams or webhook. Loss or latency thresholds, with "N bad rounds in a row" to avoid noise,
-  and a recovery message when it's OK again. Maintenance windows, mute and acknowledge.
+  and a recovery message when it's OK again. Maintenance windows, mute and acknowledge, and **escalation**: an on-call
+  channel hears about an alert only when nobody has acknowledged it within N minutes.
 - **Tags, bulk actions and import** from CSV or an existing SmokePing `Targets` file.
 - **Status pages** like Uptime Kuma's, with uptime, incidents and badges, and **share links** to a single graph for a customer.
 - **JSON API** with tokens and OpenAPI docs, **Prometheus metrics**, and an **audit log**.

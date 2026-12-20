@@ -57,7 +57,8 @@ th.check, td.check { width: 1.8rem; }
 .b-ok, .b-ev-recovery { color: var(--ok); border-color: var(--ok-border); background: var(--ok-bg); }
 .b-alert, .b-ev-alert { color: var(--bad-text); border-color: var(--bad-border); background: var(--bad-bg); }
 .b-unknown, .b-paused, .b-ev-info { color: var(--muted); border-color: var(--border); background: var(--panel2); }
-.b-pending { color: var(--info); border-color: var(--info-border); background: var(--info-bg); }
+.b-pending, .b-ev-route { color: var(--info); border-color: var(--info-border); background: var(--info-bg); }
+.b-ev-escalation { color: var(--warn); border-color: var(--warn-border); background: var(--warn-bg); }
 .b-finished, .b-ev-summary { color: var(--purple); border-color: var(--purple-border); background: var(--purple-bg); }
 .probe-tag { display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .04em; padding: .05rem .35rem; border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); vertical-align: middle; }
 .tag-row { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .75rem; }

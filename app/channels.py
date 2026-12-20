@@ -33,16 +33,41 @@ TIMEOUT = 10
 # --------------------------------------------------------------------------- #
 # Routing
 # --------------------------------------------------------------------------- #
+ROUTED = """(ch.all_monitors
+              OR ch.tags && m.tags
+              OR EXISTS (SELECT 1 FROM monitor_channels mc WHERE mc.channel_id = ch.id AND mc.monitor_id = m.id))"""
+
+
 def for_monitor(c, m: dict) -> list[dict]:
-    """Enabled channels that should receive this monitor's notifications."""
+    """Enabled channels that get this monitor's notifications at once (escalation channels wait, see
+    app/alerts.py escalate())."""
     return c.execute(
         """SELECT * FROM channels ch
-           WHERE enabled AND (
+           WHERE enabled AND escalate_after_min IS NULL AND (
                  all_monitors
               OR tags && %s::text[]
               OR EXISTS (SELECT 1 FROM monitor_channels mc WHERE mc.channel_id = ch.id AND mc.monitor_id = %s))
            ORDER BY id""",
         (list(m.get("tags") or []), m["id"]),
+    ).fetchall()
+
+
+def escalation_for(c, m: dict) -> list[dict]:
+    """Enabled escalation channels this monitor's alerts can escalate to."""
+    return c.execute(
+        f"""SELECT ch.* FROM channels ch, monitors m
+            WHERE m.id = %s AND ch.enabled AND ch.escalate_after_min IS NOT NULL AND {ROUTED}
+            ORDER BY ch.escalate_after_min, ch.id""",
+        (m["id"],),
+    ).fetchall()
+
+
+def escalated_for(c, monitor_id: int, alert_since) -> list[dict]:
+    """Enabled channels this alert was escalated to: they get its recovery too."""
+    return c.execute(
+        """SELECT ch.* FROM escalations e JOIN channels ch ON ch.id = e.channel_id
+           WHERE ch.enabled AND e.monitor_id = %s AND e.alert_since = %s ORDER BY ch.id""",
+        (monitor_id, alert_since),
     ).fetchall()
 
 

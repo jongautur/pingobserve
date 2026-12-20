@@ -18,7 +18,7 @@
 </div>
 {% endif %}
 
-{% if m.probe == 'mtr' %}
+{% if m.probe == 'mtr' or traced %}
 <div class="card" id="hops">
   <div class="chart-head">
     <h2>{{ _("Path to the target") }}</h2>
@@ -28,10 +28,11 @@
       {% endif %}
       <select id="hop-time" name="t" aria-label="{{ _('Round') }}">
         <option value="">{{ _("Latest") }}</option>
-        {% for t in hop_times %}<option value="{{ t.isoformat() }}">{{ t|dt('%H:%M:%S') }}</option>{% endfor %}
+        {% for t in hop_times %}<option value="{{ t.isoformat() }}">{{ t|dt('%H:%M:%S' if m.probe == 'mtr' else '%Y-%m-%d %H:%M') }}</option>{% endfor %}
       </select>
     </div>
   </div>
+  {% if m.probe != 'mtr' %}<p class="hint">{{ _("A ping monitor records its path for 10 minutes after each alert, so you can see the route at the time.") }}</p>{% endif %}
   <div id="hop-table" hx-get="/monitors/{{ m.id }}/hops" hx-trigger="load, every 60s, change from:#hop-time, change from:#hop-probe" hx-include="#hop-time, #hop-probe"></div>
 </div>
 {% endif %}

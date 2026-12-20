@@ -17,7 +17,8 @@ KINDS = {
     "slack": N_("Slack"),
     "teams": N_("Microsoft Teams"),
 }
-COLUMNS = ("name", "kind", "config", "enabled", "all_monitors", "tags")
+COLUMNS = ("name", "kind", "config", "enabled", "all_monitors", "tags", "escalate_after_min")
+MAX_ESCALATE_MIN = 7 * 24 * 60
 
 
 def _valid_url(url: str) -> bool:
@@ -34,8 +35,15 @@ def parse_form(form) -> tuple[dict, list[str]]:
         "all_monitors": form.get("all_monitors") == "on",
         "tags": parse_tags(form.get("tags") or ""),
         "config": {},
+        "escalate_after_min": None,
     }
     errors = []
+    raw = (form.get("escalate_after_min") or "").strip()
+    if raw not in ("", "0"):
+        if not raw.isdigit() or not 1 <= int(raw) <= MAX_ESCALATE_MIN:
+            errors.append(_("Escalate after: a whole number of minutes, 1 to {max}.", max=MAX_ESCALATE_MIN))
+        else:
+            d["escalate_after_min"] = int(raw)
     if not d["name"]:
         errors.append(_("Give the channel a name."))
     if kind not in KINDS:
@@ -87,8 +95,9 @@ def create(c, actor: dict, form) -> dict:
     with c.transaction():
         d = _valid(c, form)
         cid = c.execute(
-            """INSERT INTO channels (name, kind, config, enabled, all_monitors, tags)
-               VALUES (%(name)s, %(kind)s, %(config)s, %(enabled)s, %(all_monitors)s, %(tags)s) RETURNING id""",
+            """INSERT INTO channels (name, kind, config, enabled, all_monitors, tags, escalate_after_min)
+               VALUES (%(name)s, %(kind)s, %(config)s, %(enabled)s, %(all_monitors)s, %(tags)s, %(escalate_after_min)s)
+               RETURNING id""",
             d | {"config": Jsonb(d["config"])},
         ).fetchone()["id"]
         audit.record(c, actor, "create", "channel", cid, d["name"])
@@ -104,7 +113,8 @@ def update(c, actor: dict, cid: int, form) -> dict:
             d["config"]["secret"] = old["config"]["secret"]
         c.execute(
             """UPDATE channels SET name=%(name)s, kind=%(kind)s, config=%(config)s, enabled=%(enabled)s,
-                      all_monitors=%(all_monitors)s, tags=%(tags)s WHERE id=%(id)s""",
+                      all_monitors=%(all_monitors)s, tags=%(tags)s, escalate_after_min=%(escalate_after_min)s
+               WHERE id=%(id)s""",
             d | {"config": Jsonb(d["config"]), "id": cid},
         )
         changes = audit.diff(public(old), public(d), COLUMNS)  # without the secret

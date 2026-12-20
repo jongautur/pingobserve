@@ -130,7 +130,7 @@ def test_tools_and_scopes(ui, mcp_url):  # noqa: F811
     assert [w["reason"] for w in o["upcoming"]["maintenance"]] == ["Fibre swap"]
     assert o["watch"]["type"] == "http" and o["watch"]["ends_at"]
     assert "No monitor called 'nope'" in o["missing"]["error"]
-    assert "only MTR monitors" in o["path"]["error"]
+    assert o["path"] == {"time": None, "hops": []}  # a ping monitor has a path only after an alert
     assert o["probes"]["probes"][0]["id"] == 1 and o["probes"]["probes"][0]["online"]
     assert isinstance(o["events"]["events"], list)
     assert "ISO 8601" in o["bad_time"]["error"]

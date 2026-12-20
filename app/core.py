@@ -37,6 +37,10 @@ class Core:
                 push.check_missed(c)
             with c.transaction():
                 probes_admin.check_offline(c)
+            with c.transaction():
+                alerts.escalate(c)
+            with c.transaction():
+                alerts.end_traces(c)
         pull.exchange_all()
         while outbox.deliver_due(db.conn) == outbox.BATCH:
             pass  # a full batch means there may be more waiting

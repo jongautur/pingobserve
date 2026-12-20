@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## Unreleased
 
 ### Added
+- **Escalation.** A channel can be set to get only alerts still unacknowledged after N minutes (an on-call
+  phone, a manager's channel), once per alert, and then its recovery. Alerts that are muted, in maintenance or
+  acknowledged in time don't escalate. Shown as an "escalation" event; set on the channel's form or with
+  `escalate_after_min` in the API.
+- **Route changes.** When the path an MTR monitor (or a traced ping monitor) takes changes and stays changed for
+  two rounds, a "route" event says at which hop and to what, e.g. `route changed at hop 3: 10.1.1.1 → 10.2.2.2`.
+- **Traceroute after an alert.** A ping monitor that alerts runs as MTR (the same ping round plus a traceroute)
+  for 10 minutes, so its path at the time is on its path tab. This works with probes already deployed: they
+  get the change through their config.
 - **Logo:** the eye of the graph, with smoke bands around the median line and the dot as the pupil. It is the
   favicon (also on status pages) and the sidebar mark, coloured by the theme, and heads the README. Files
   and colours in [docs/logo](docs/logo/README.md).

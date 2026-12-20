@@ -764,5 +764,21 @@
   "The address must be a host name or IP address.": "Vistfangið verður að vera vélarheiti eða IP-tala.",
   "The checks made now get these tags too.": "Athuganirnar sem verða til núna fá þessi merki líka.",
   "This host has no checks yet.": "Þessi hýsill hefur engar athuganir enn.",
-  "{n} check(s)": "{n} athugun(ir)"
+  "{n} check(s)": "{n} athugun(ir)",
+  "({n} hops, was {was})": "({n} stöðvar, voru {was})",
+  "[Ping Observe] ESCALATED {name} ({host}): {reason} – not acknowledged for {mins} min": "[Ping Observe] STIGMAGNAÐ {name} ({host}): {reason} – ekki staðfest í {mins} mín.",
+  "A ping monitor records its path for 10 minutes after each alert, so you can see the route at the time.": "Ping-vöktun skráir leiðina í 10 mínútur eftir hverja viðvörun, svo þú sjáir hvaða leið var farin á þeim tíma.",
+  "Alert since": "Viðvörun síðan",
+  "empty: every notification at once": "autt: allar tilkynningar strax",
+  "Escalate after: a whole number of minutes, 1 to {max}.": "Stigmögnun eftir: heil tala mínútna, 1 til {max}.",
+  "Escalate: only alerts still unacknowledged after (minutes)": "Stigmögnun: aðeins viðvaranir sem eru enn óstaðfestar eftir (mínútur)",
+  "escalation": "stigmögnun",
+  "escalation after {mins} min": "stigmögnun eftir {mins} mín.",
+  "For an on-call channel: it gets an alert only when nobody has acknowledged it in time, and then its recovery. Alerts that are muted or in maintenance don't escalate.": "Fyrir bakvaktarrás: hún fær viðvörun aðeins ef enginn hefur staðfest hana í tæka tíð, og síðan tilkynningu þegar allt er komið í lag. Viðvaranir sem eru þaggaðar eða í viðhaldi eru ekki stigmagnaðar.",
+  "Nobody has acknowledged this alert yet.": "Enginn hefur staðfest þessa viðvörun enn.",
+  "not acknowledged after {mins} min, escalated to {channel}": "ekki staðfest eftir {mins} mín., stigmagnað á {channel}",
+  "route": "leið",
+  "route changed at hop {n}: {old} → {new}": "leiðin breyttist á stöð {n}: {old} → {new}",
+  "{change} (seen from {probes})": "{change} (séð frá {probes})",
+  "{channel} (after {mins} min unacknowledged)": "{channel} (eftir {mins} mín. óstaðfest)"
 }
