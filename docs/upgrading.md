@@ -11,6 +11,13 @@ new version fails its health check.
 - Run several web processes behind a load balancer to upgrade without a gap. Probes buffer results
   while the server restarts, so no rounds are lost either way.
 
+## 0.6 → 0.7
+
+Migrations add escalation and route tracking (0010) and OAuth for the MCP server (0011); nothing to do by
+hand. With `MCP_ENABLED=true` and an `https://` `BASE_URL`, OAuth is on by default: if your reverse proxy
+forwards only some paths, add `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
+`/register`, `/authorize`, `/token` and `/revoke`, or set `MCP_OAUTH=false`. API tokens keep working either way.
+
 ## 0.3 → 0.4
 
 0.4 starts from an empty database: there is no in-place upgrade. 0.4 refuses a 0.3 database at

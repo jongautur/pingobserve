@@ -27,6 +27,7 @@ Ping Observe is pre-1.0. Only the latest release on `main` gets security fixes.
 - To remove someone's access, **disable** them on the Users page. That takes effect immediately, even for open
   sessions and API tokens.
 - On shared or public installs, set `BLOCK_PRIVATE_TARGETS=true` (see below).
+- With `MCP_ENABLED`, start assistants on **read** access. Set `MCP_OAUTH=false` if only API tokens should work.
 - For remote probes in pull mode, bind `PROBE_LISTEN` to the interface the server reaches rather than all of them.
 
 ## What is in place
@@ -42,6 +43,10 @@ Ping Observe is pre-1.0. Only the latest release on `main` gets security fixes.
   Security page, a password change and a password reset by an admin end the user's other sessions.
 - **Cross-site requests**: state-changing requests must come from this site, checked with `Sec-Fetch-Site`
   (or `Origin`) on top of `SameSite=Lax` session cookies. The JSON API uses bearer tokens instead of cookies.
+- **OAuth for the MCP server** (with `MCP_ENABLED`): authorization code with PKCE (S256 only), single-use codes
+  valid 5 minutes, a consent page that can't be framed, access tokens valid an hour that work only on `/mcp`,
+  and rotating refresh tokens. Each approval is an API token of that user, revocable under Settings → API
+  tokens. Client registration needs no login, so unapproved registrations expire after a day and are capped.
 - **Request size** is capped (`MAX_BODY_MB`, default 10).
 - **Internal addresses**: link-local addresses (`169.254.0.0/16`, `fe80::/10`, so cloud metadata) are never
   connected to by HTTP, TCP, TLS or DNS checks or webhooks. With `BLOCK_PRIVATE_TARGETS=true`, private and

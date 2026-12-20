@@ -41,7 +41,8 @@ Unlike SmokePing, monitors are managed in the browser and changes take effect im
 - **Status pages** like Uptime Kuma's, with uptime, incidents and badges, and **share links** to a single graph for a customer.
 - **JSON API** with tokens and OpenAPI docs, **Prometheus metrics**, and an **audit log**.
 - **MCP server** (opt-in) so Claude and other AI assistants can answer "what is down?" or "how was the link last
-  night?", and with a write token acknowledge, mute or plan maintenance.
+  night?", and with write access acknowledge, mute or plan maintenance. Connect with an API token, or from
+  claude.ai and the Claude apps through OAuth with just the URL.
 - **Login.** Local users with optional two-factor login (authenticator app or passkeys) and rate limiting, and OIDC
   single sign-on: Entra ID, Keycloak, Authentik, Google and others. The first admin's password must be changed on first login.
   Access can be limited to IdP groups, admin rights can come from a group, and any user can be disabled with one click.

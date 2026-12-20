@@ -24,7 +24,8 @@ sudo systemctl enable --now pingobserve-deploy.timer
 ```
 
 Put a reverse proxy with TLS in front of `APP_BIND:APP_PORT`. The app trusts `X-Forwarded-*`
-headers from anyone who can reach that port, so only the proxy should be able to.
+headers from anyone who can reach that port, so only the proxy should be able to. Pass every path to the app:
+with MCP on, OAuth uses `/.well-known/…`, `/register`, `/authorize`, `/token` and `/revoke` at the root.
 
 ## Operations
 
