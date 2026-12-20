@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.1 – 2026-12-20
 
 ### Changed
 - The image and CI run on **Python 3.15** (was 3.13). Running from source still works on 3.12 and later.
