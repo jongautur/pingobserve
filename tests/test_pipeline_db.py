@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Probe API → alerting → outbox → delivery, and core leadership, against a real TimescaleDB."""
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import psycopg
@@ -212,4 +213,8 @@ def test_only_one_core_leads(app_db):
         assert a.execute(lock, (core.LEADER_LOCK,)).fetchone()[0] is True
         assert b.execute(lock, (core.LEADER_LOCK,)).fetchone()[0] is False
         a.close()  # the leader dies
-        assert b.execute(lock, (core.LEADER_LOCK,)).fetchone()[0] is True
+        # Postgres frees the lock when the closed session's backend ends, a moment after close().
+        deadline = time.monotonic() + 5
+        while not (got := b.execute(lock, (core.LEADER_LOCK,)).fetchone()[0]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert got is True
