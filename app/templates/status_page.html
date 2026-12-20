@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ d.page.title }}</title>
   <meta http-equiv="refresh" content="60">
+  <link rel="icon" href="/static/img/favicon.svg?v={{ asset_version }}" type="image/svg+xml">
+  <link rel="icon" href="/static/img/favicon-32.png?v={{ asset_version }}" type="image/png" sizes="32x32">
   {%- for css in ("tokens", "base", "layout", "components", "pages") %}
   <link rel="stylesheet" href="/static/css/{{ css }}.css?v={{ asset_version }}">
   {%- endfor %}

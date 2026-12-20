@@ -5,6 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Ping Observe{% endblock %}</title>
+  <link rel="icon" href="/static/img/favicon.svg?v={{ asset_version }}" type="image/svg+xml">
+  <link rel="icon" href="/static/img/favicon-32.png?v={{ asset_version }}" type="image/png" sizes="32x32">
   {%- for css in ("tokens", "base", "layout", "components", "pages") %}
   <link rel="stylesheet" href="/static/css/{{ css }}.css?v={{ asset_version }}">
   {%- endfor %}
@@ -17,7 +19,7 @@
 {% if user %}
 <div class="shell">
   <aside class="sidebar">
-    <a href="/" class="brand"><span class="logo">◉</span> Ping Observe</a>
+    <a href="/" class="brand">{% include "_logo.html" %}<span>Ping Observe</span></a>
     <button type="button" class="btn small menu-btn" data-menu aria-label="{{ _('Menu') }}">☰</button>
     <nav class="nav" aria-label="{{ _('Main') }}">
       <div class="nav-group">

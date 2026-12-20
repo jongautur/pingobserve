@@ -1,4 +1,9 @@
-# Ping Observe
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/lockup-dark.svg">
+    <img alt="Ping Observe" src="docs/logo/lockup-light.svg" height="56">
+  </picture>
+</h1>
 
 [![CI](https://github.com/jongautur/pingobserve/actions/workflows/ci.yml/badge.svg)](https://github.com/jongautur/pingobserve/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
