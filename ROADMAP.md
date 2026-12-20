@@ -75,6 +75,24 @@ webhooks are; that will be documented.
 - **Custom domains for status pages.** A status page can have its own domain (e.g. `status.example.com`)
   answered on that host name instead of `/status/<slug>`. TLS stays with the reverse proxy; the docs show
   the proxy setup.
+- **A slim probe that is easy to install.** Today a remote probe runs the full server image. The probe
+  side moves into its own subpackage with its own short list of dependencies (a test keeps it from
+  importing server code), and is shipped as a small `pingobserve-probe` image and as a package for
+  machines without Docker. It is released with the server under the same version number; the probe API is
+  versioned, so a probe one minor version behind keeps working.
+  - **One command to install.** Settings → Probes → Add probe shows a command to paste on the new
+    machine: `curl -fsSL https://<server>/probe/install.sh | sudo sh -s -- --join <code>`. The script and
+    the probe come from your own server, so they match its version and also work on a network without
+    internet access. It installs fping and mtr from the distribution (Debian, Ubuntu, RHEL family), puts
+    the probe in `/opt/pingobserve-probe` with its own Python (so older distributions with Python below
+    3.12 work), and sets up a system user, the ping capabilities and a systemd service.
+  - **Joining without passwords.** The code is valid once, for an hour, and is exchanged for the probe's
+    own token, so no admin password or long-lived token is typed on the probe. The other way round works
+    too: `pingobserve-probe join https://<server>` prints a short code, and an admin approves it in the
+    web interface.
+  - `.deb` and `.rpm` files attached to each GitHub release; an apt repository later, if people ask for
+    one (it needs a signing key and hosting).
+  - Done before probe plugins, which have to be installed on every probe.
 - **Probe plugins from outside the codebase.** Monitor types installed as separate Python packages and
   found through entry points, with the same interface as the built-in types: settings for the monitor
   form, a measurement for the probe, and results on the normal graphs. Examples: SNMP interface errors,
