@@ -145,6 +145,8 @@ def test_status_page_shows_state_and_uptime_without_targets(ui, anon):
     a, b, core, r = _page(ui)
     assert r.status_code == 200
     t = datetime.now(UTC) - timedelta(minutes=30)
+    if (t + timedelta(minutes=3)).astimezone(settings.timezone).date() != t.astimezone(settings.timezone).date():
+        t -= timedelta(minutes=5)  # keep the four samples on one day's bar
     for i in range(4):
         ingest(core, t + timedelta(minutes=i), ok=i != 0)  # 3 of 4 good -> 75 %
         ingest(a, t + timedelta(minutes=i), ok=True)
@@ -162,7 +164,10 @@ def test_status_page_shows_state_and_uptime_without_targets(ui, anon):
     core_row, web_row = data["groups"][0]["entries"][0], data["groups"][1]["entries"][0]
     assert (core_row["state"], web_row["state"]) == ("up", "degraded")
     assert core_row["uptime"]["24h"] == 75.0 and web_row["uptime"]["24h"] == 50.0
-    assert len(core_row["days"]) == status.DAYS and core_row["days"][-1]["uptime"] == 75.0
+    assert len(core_row["days"]) == status.DAYS
+    # The samples are 30 minutes old: just after midnight they belong to yesterday's bar.
+    day = t.astimezone(settings.timezone).date().isoformat()
+    assert next(d for d in core_row["days"] if d["date"] == day)["uptime"] == 75.0
 
     badge = anon.get(f"/status/net/badge/{web_row['id']}.svg")
     assert badge.headers["content-type"].startswith("image/svg+xml") and "degraded" in badge.text
